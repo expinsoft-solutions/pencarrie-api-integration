@@ -2,6 +2,9 @@ import type { NextPage } from "next";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import * as XLSX from "xlsx";
 import { LoadingBar } from "../../components/LoadingBar";
+import { getStockCSV } from "../../services/pencarrie";
+import type { StockCSVData } from "../../types/pencarrie";
+import { addStockToProducts } from "../../utils/stock-matcher";
 import { showToast } from "../../utils/toast";
 
 const parseCSVLine = (line: string): string[] => {
@@ -44,6 +47,15 @@ export const Upload: NextPage = () => {
   const [filteredData, setFilteredData] = useState<
     Record<string, string>[] | null
   >(null);
+  const [stockData, setStockData] = useState<StockCSVData | null>(null);
+  const [isFetchingStock, setIsFetchingStock] = useState(false);
+  const [productsWithStock, setProductsWithStock] = useState<
+    Array<Record<string, string> & { stockQuantity: number | null }>
+  >([]);
+  const [skuField, setSkuField] = useState<string | null>(null);
+  // Pencarrie customer code from environment variable
+  const customerCode =
+    process.env.NEXT_PUBLIC_PENCARRIE_CUSTOMER_CODE || "";
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const validateFile = (file: File): boolean => {
@@ -131,6 +143,14 @@ export const Upload: NextPage = () => {
         setTableHeaders(headers);
         setCsvData(parsedData);
         setFilteredData(parsedData);
+        
+        // Auto-detect SKU field
+        const detectedSkuField = detectSkuField(headers);
+        setSkuField(detectedSkuField);
+        
+        // Reset stock data when new file is uploaded
+        setStockData(null);
+        setProductsWithStock([]);
       } catch (err) {
         const errorMessage =
           err instanceof Error ? err.message : "Failed to process file";
@@ -208,18 +228,80 @@ export const Upload: NextPage = () => {
   useEffect(() => {
     if (!csvData) return;
 
+    // Use productsWithStock if available, otherwise use csvData
+    const dataToFilter = productsWithStock.length > 0 ? productsWithStock : csvData;
+
     if (!searchQuery.trim()) {
-      setFilteredData(csvData);
+      setFilteredData(dataToFilter as Record<string, string>[]);
       return;
     }
 
-    const filtered = csvData.filter((row) => {
+    const filtered = dataToFilter.filter((row) => {
       return Object.values(row).some((value) =>
-        value.toLowerCase().includes(searchQuery.toLowerCase())
+        String(value).toLowerCase().includes(searchQuery.toLowerCase())
       );
     });
-    setFilteredData(filtered);
-  }, [searchQuery, csvData]);
+    setFilteredData(filtered as Record<string, string>[]);
+  }, [searchQuery, csvData, productsWithStock]);
+
+  // Detect SKU field from headers
+  const detectSkuField = (headers: string[]): string | null => {
+    const skuPatterns = ["sku", "product code", "product_code", "item code", "item_code", "code"];
+    for (const header of headers) {
+      const cleanHeader = header.replace(/^\uFEFF/, "").trim().toLowerCase();
+      if (skuPatterns.some(pattern => cleanHeader === pattern || cleanHeader.includes(pattern))) {
+        return header;
+      }
+    }
+    return null;
+  };
+
+  // Auto-fetch stock when file is loaded and SKU field is detected
+  useEffect(() => {
+    const fetchStock = async () => {
+      if (!customerCode || !customerCode.trim()) {
+        return;
+      }
+
+      if (!csvData || csvData.length === 0) {
+        return;
+      }
+
+      if (!skuField) {
+        return;
+      }
+
+      // Don't fetch if already fetched
+      if (stockData) {
+        return;
+      }
+
+      setIsFetchingStock(true);
+      try {
+        const stock = await getStockCSV({
+          customerCode: customerCode,
+        });
+
+        setStockData(stock);
+        
+        // Match products with stock
+        const matched = addStockToProducts(csvData, stock, skuField);
+        setProductsWithStock(matched);
+        
+        // Update table headers to include stock quantity
+        if (!tableHeaders.includes("Stock Quantity")) {
+          setTableHeaders([...tableHeaders, "Stock Quantity"]);
+        }
+      } catch (error) {
+        // Silently fail - don't show error notifications
+        console.error("Failed to fetch stock:", error);
+      } finally {
+        setIsFetchingStock(false);
+      }
+    };
+
+    fetchStock();
+  }, [customerCode, csvData, skuField, stockData, tableHeaders]);
 
   const isImageField = (header: string): boolean => {
     const cleanHeader = header
@@ -235,7 +317,7 @@ export const Upload: NextPage = () => {
 
   return (
     <>
-      <LoadingBar loading={isUploading} />
+      <LoadingBar loading={isUploading || isFetchingStock} />
       <div
         className="h-[calc(100vh-64px)] flex flex-col overflow-hidden"
         style={{ backgroundColor: "#FFFFFF" }}
@@ -411,6 +493,9 @@ export const Upload: NextPage = () => {
                         setTableHeaders([]);
                         setFilteredData(null);
                         setSearchQuery("");
+                        setStockData(null);
+                        setProductsWithStock([]);
+                        setSkuField(null);
                         if (fileInputRef.current) {
                           fileInputRef.current.value = "";
                         }
@@ -548,7 +633,22 @@ export const Upload: NextPage = () => {
                                 className="px-2 sm:px-3 py-2 whitespace-nowrap"
                                 style={{ width: "auto" }}
                               >
-                                {isImageField(header) && row[header] ? (
+                                {header === "Stock Quantity" ? (
+                                  <p
+                                    className="text-xs font-medium"
+                                    style={{
+                                      color: (row as any).stockQuantity !== null
+                                        ? (row as any).stockQuantity > 0
+                                          ? "#059669"
+                                          : "#DC2626"
+                                        : "#6B7280",
+                                    }}
+                                  >
+                                    {(row as any).stockQuantity !== null
+                                      ? (row as any).stockQuantity.toLocaleString()
+                                      : "N/A"}
+                                  </p>
+                                ) : isImageField(header) && row[header] ? (
                                   <div className="flex items-center">
                                     <img
                                       src={row[header]}

@@ -259,23 +259,37 @@ export const Upload: NextPage = () => {
   // Auto-fetch stock when file is loaded and SKU field is detected
   useEffect(() => {
     const fetchStock = async () => {
+      console.log("🔍 Fetch stock check:", {
+        customerCode: customerCode ? "✅ Set" : "❌ Missing",
+        customerCodeValue: customerCode,
+        csvData: csvData ? `✅ ${csvData.length} rows` : "❌ No data",
+        skuField: skuField ? `✅ ${skuField}` : "❌ Not detected",
+        stockData: stockData ? "✅ Already fetched" : "❌ Not fetched",
+        envVar: process.env.NEXT_PUBLIC_PENCARRIE_CUSTOMER_CODE ? "✅ Set" : "❌ Missing",
+      });
+
       if (!customerCode || !customerCode.trim()) {
+        console.warn("⚠️ Skipping fetch: Customer code not set");
         return;
       }
 
       if (!csvData || csvData.length === 0) {
+        console.warn("⚠️ Skipping fetch: No CSV data");
         return;
       }
 
       if (!skuField) {
+        console.warn("⚠️ Skipping fetch: SKU field not detected");
         return;
       }
 
       // Don't fetch if already fetched
       if (stockData) {
+        console.log("✅ Stock already fetched, skipping");
         return;
       }
 
+      console.log("🚀 Starting stock fetch...");
       setIsFetchingStock(true);
       try {
         const stock = await getStockCSV({

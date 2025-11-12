@@ -16,14 +16,27 @@ async function callPencarrieAPICSV(
   customerCode: string,
   baseUrl: string = DEFAULT_BASE_URL
 ): Promise<string> {
+  console.log("📡 Making API call to Pencarrie:", {
+    baseUrl,
+    customerCode,
+    functionName,
+  });
+
   const formData = new FormData();
   formData.append("function", functionName);
   formData.append("code", customerCode);
 
   try {
+    console.log("🌐 Fetching from:", baseUrl);
     const response = await fetch(baseUrl, {
       method: "POST",
       body: formData,
+    });
+    
+    console.log("📥 Response received:", {
+      status: response.status,
+      statusText: response.statusText,
+      ok: response.ok,
     });
 
     if (!response.ok) {

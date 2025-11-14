@@ -1,4 +1,5 @@
 import type { NextPage } from "next";
+import Head from "next/head";
 import { useEffect, useState } from "react";
 import { LoadingBar } from "../../components/LoadingBar";
 import { showToast } from "../../utils/toast";
@@ -189,6 +190,9 @@ export const Products: NextPage = () => {
 
   return (
     <>
+      <Head>
+        <title>Products - Pencarrie Integration</title>
+      </Head>
       <LoadingBar loading={loading} />
       <div
         className="h-[calc(100vh-64px)] flex flex-col overflow-hidden"

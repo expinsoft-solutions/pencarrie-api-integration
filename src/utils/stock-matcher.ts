@@ -1,14 +1,79 @@
 import type { StockCSVData } from "../types/pencarrie";
 
 /**
+ * Extract the middle part of SKU between first and second "+"
+ * Example: "PEN+001M.BLK.28/R+P1" → "001M.BLK.28/R"
+ * If no "+" found, returns the original SKU
+ */
+function extractSkuMiddlePart(sku: string): string {
+  const trimmed = sku.trim();
+  const firstPlus = trimmed.indexOf("+");
+  
+  if (firstPlus === -1) {
+    // No "+" found, return as is
+    return trimmed;
+  }
+  
+  const afterFirstPlus = trimmed.substring(firstPlus + 1);
+  const secondPlus = afterFirstPlus.indexOf("+");
+  
+  if (secondPlus === -1) {
+    // Only one "+" found, return everything after first "+"
+    return afterFirstPlus;
+  }
+  
+  // Return middle part between first and second "+"
+  return afterFirstPlus.substring(0, secondPlus);
+}
+
+/**
+ * Normalize SKU for comparison (extract middle part, replace dots with spaces, and convert to uppercase)
+ * 
+ * Example: "001M.BLK.28/R" → "001M BLK 28/R"
+ */
+function normalizeSkuForComparison(sku: string): string {
+  const middlePart = extractSkuMiddlePart(sku);
+  // Replace dots with spaces for matching
+  return middlePart.replace(/\./g, " ").toUpperCase().trim();
+}
+
+/**
  * Get stock quantity for a specific SKU
+ * 
+ * Note: The full SKU is displayed in the UI, but matching uses only the middle
+ * part between "+" characters for comparison.
+ * 
+ * Example:
+ * - Display: "PEN+001M.BLK.28/R+P1" (full SKU shown in table)
+ * - Matching: "001M.BLK.28/R" (middle part used for stock lookup)
+ * 
+ * @param stockData - Stock CSV data from Pencarrie API
+ * @param sku - Full SKU from product (e.g., "PEN+001M.BLK.28/R+P1")
+ * @returns Stock quantity if found, null otherwise
  */
 export function getStockQuantity(
   stockData: StockCSVData,
   sku: string
 ): number | null {
-  const quantity = stockData.skuMap.get(sku.trim());
-  return quantity !== undefined ? quantity : null;
+  // Extract and normalize the middle part for matching
+  const normalizedSku = normalizeSkuForComparison(sku);
+  
+  // Try exact match first (in case stock data has full SKU format)
+  const exactMatch = stockData.skuMap.get(sku.trim());
+  if (exactMatch !== undefined) {
+    return exactMatch;
+  }
+  
+  // Try normalized match using middle part
+  // This handles cases where stock data SKU format differs from product SKU format
+  for (const [stockSku, stockQuantity] of stockData.skuMap.entries()) {
+    const normalizedStockSku = normalizeSkuForComparison(stockSku);
+    if (normalizedSku === normalizedStockSku) {
+      return stockQuantity;
+    }
+  }
+  
+  return null;
 }
 
 /**
@@ -33,45 +98,4 @@ export function addStockToProducts<T extends Record<string, any>>(
       stockQuantity: quantity,
     };
   });
-}
-
-/**
- * Get statistics about stock matching
- */
-export function getStockMatchStats<T extends Record<string, any>>(
-  products: T[],
-  stockData: StockCSVData,
-  skuField: string = "sku"
-): {
-  total: number;
-  matched: number;
-  unmatched: number;
-  matchedPercentage: number;
-  totalStockQuantity: number;
-} {
-  let matched = 0;
-  let totalStockQuantity = 0;
-
-  for (const product of products) {
-    const sku = product[skuField];
-    if (sku) {
-      const quantity = getStockQuantity(stockData, String(sku));
-      if (quantity !== null) {
-        matched++;
-        totalStockQuantity += quantity;
-      }
-    }
-  }
-
-  const total = products.length;
-  const unmatched = total - matched;
-  const matchedPercentage = total > 0 ? (matched / total) * 100 : 0;
-
-  return {
-    total,
-    matched,
-    unmatched,
-    matchedPercentage,
-    totalStockQuantity,
-  };
 }

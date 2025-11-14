@@ -1,4 +1,5 @@
 import type { NextPage } from "next";
+import Head from "next/head";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import * as XLSX from "xlsx";
 import { LoadingBar } from "../../components/LoadingBar";
@@ -53,9 +54,6 @@ export const Upload: NextPage = () => {
     Array<Record<string, string> & { stockQuantity: number | null }>
   >([]);
   const [skuField, setSkuField] = useState<string | null>(null);
-  // Pencarrie customer code from environment variable
-  const customerCode =
-    process.env.NEXT_PUBLIC_PENCARRIE_CUSTOMER_CODE || "";
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const validateFile = (file: File): boolean => {
@@ -73,8 +71,16 @@ export const Upload: NextPage = () => {
 
     const headers = parseCSVLine(lines[0]).map((h) => h.replace(/^"|"$/g, ""));
     const rows: Record<string, string>[] = [];
+    
     for (let i = 1; i < lines.length; i++) {
       const values = parseCSVLine(lines[i]).map((v) => v.replace(/^"|"$/g, ""));
+      
+      // Check if row is completely empty
+      const isEmptyRow = values.every((value) => value.trim() === "");
+      if (isEmptyRow) {
+        continue; // Skip empty rows
+      }
+      
       const row: Record<string, string> = {};
       headers.forEach((header, index) => {
         row[header] = values[index] || "";
@@ -100,10 +106,23 @@ export const Upload: NextPage = () => {
 
       const headers = jsonData[0].map((h) => String(h || "").trim());
       const rows: Record<string, string>[] = [];
+      
       for (let i = 1; i < jsonData.length; i++) {
+        const rowData = jsonData[i];
+        
+        // Check if row is completely empty
+        const isEmptyRow = !rowData || rowData.every((cell: any) => {
+          const value = String(cell || "").trim();
+          return value === "";
+        });
+        
+        if (isEmptyRow) {
+          continue; // Skip empty rows
+        }
+        
         const row: Record<string, string> = {};
         headers.forEach((header, index) => {
-          row[header] = String(jsonData[i][index] || "").trim();
+          row[header] = String(rowData[index] || "").trim();
         });
         rows.push(row);
       }
@@ -244,70 +263,64 @@ export const Upload: NextPage = () => {
     setFilteredData(filtered as Record<string, string>[]);
   }, [searchQuery, csvData, productsWithStock]);
 
-  // Detect SKU field from headers
+  /**
+   * Detect SKU field from column headers
+   */
   const detectSkuField = (headers: string[]): string | null => {
-    const skuPatterns = ["sku", "product code", "product_code", "item code", "item_code", "code"];
+    const skuPatterns = [
+      "sku",
+      "product code",
+      "product_code",
+      "item code",
+      "item_code",
+      "code",
+    ];
+
     for (const header of headers) {
       const cleanHeader = header.replace(/^\uFEFF/, "").trim().toLowerCase();
-      if (skuPatterns.some(pattern => cleanHeader === pattern || cleanHeader.includes(pattern))) {
+      if (
+        skuPatterns.some(
+          (pattern) =>
+            cleanHeader === pattern || cleanHeader.includes(pattern)
+        )
+      ) {
         return header;
       }
     }
     return null;
   };
 
-  // Auto-fetch stock when file is loaded and SKU field is detected
+  /**
+   * Auto-fetch stock when file is loaded and SKU field is detected
+   */
   useEffect(() => {
     const fetchStock = async () => {
-      console.log("🔍 Fetch stock check:", {
-        customerCode: customerCode ? "✅ Set" : "❌ Missing",
-        customerCodeValue: customerCode,
-        csvData: csvData ? `✅ ${csvData.length} rows` : "❌ No data",
-        skuField: skuField ? `✅ ${skuField}` : "❌ Not detected",
-        stockData: stockData ? "✅ Already fetched" : "❌ Not fetched",
-        envVar: process.env.NEXT_PUBLIC_PENCARRIE_CUSTOMER_CODE ? "✅ Set" : "❌ Missing",
-      });
-
-      if (!customerCode || !customerCode.trim()) {
-        console.warn("⚠️ Skipping fetch: Customer code not set");
+      if (!csvData?.length || !skuField || stockData) {
         return;
       }
 
-      if (!csvData || csvData.length === 0) {
-        console.warn("⚠️ Skipping fetch: No CSV data");
-        return;
-      }
-
-      if (!skuField) {
-        console.warn("⚠️ Skipping fetch: SKU field not detected");
-        return;
-      }
-
-      // Don't fetch if already fetched
-      if (stockData) {
-        console.log("✅ Stock already fetched, skipping");
-        return;
-      }
-
-      console.log("🚀 Starting stock fetch...");
       setIsFetchingStock(true);
       try {
-        const stock = await getStockCSV({
-          customerCode: customerCode,
-        });
-
+        const stock = await getStockCSV({ customerCode: "" });
         setStockData(stock);
-        
-        // Match products with stock
+
         const matched = addStockToProducts(csvData, stock, skuField);
         setProductsWithStock(matched);
-        
-        // Update table headers to include stock quantity
-        if (!tableHeaders.includes("Stock Quantity")) {
-          setTableHeaders([...tableHeaders, "Stock Quantity"]);
+
+        // Insert "PC Stock" column right after SKU column
+        if (!tableHeaders.includes("PC Stock") && skuField) {
+          const skuIndex = tableHeaders.indexOf(skuField);
+          if (skuIndex !== -1) {
+            // Insert after SKU column
+            const newHeaders = [...tableHeaders];
+            newHeaders.splice(skuIndex + 1, 0, "PC Stock");
+            setTableHeaders(newHeaders);
+          } else {
+            // Fallback: add at end if SKU not found
+            setTableHeaders([...tableHeaders, "PC Stock"]);
+          }
         }
       } catch (error) {
-        // Silently fail - don't show error notifications
         console.error("Failed to fetch stock:", error);
       } finally {
         setIsFetchingStock(false);
@@ -315,7 +328,7 @@ export const Upload: NextPage = () => {
     };
 
     fetchStock();
-  }, [customerCode, csvData, skuField, stockData, tableHeaders]);
+  }, [csvData, skuField, stockData, tableHeaders]);
 
   const isImageField = (header: string): boolean => {
     const cleanHeader = header
@@ -329,8 +342,63 @@ export const Upload: NextPage = () => {
     );
   };
 
+  /**
+   * Format header name to be more readable
+   * Converts "product-name" → "Product Name", "product_name" → "Product Name", etc.
+   */
+  const formatHeaderName = (header: string): string => {
+    // Remove BOM and trim
+    let formatted = header.replace(/^\uFEFF/, "").trim();
+    
+    // Replace underscores and hyphens with spaces
+    formatted = formatted.replace(/[_-]/g, " ");
+    
+    // Split by spaces and capitalize each word
+    const words = formatted.split(/\s+/).filter(word => word.length > 0);
+    const capitalized = words.map(word => {
+      // Handle camelCase: "productName" → "Product Name"
+      if (/^[a-z]+[A-Z]/.test(word)) {
+        return word.replace(/([a-z])([A-Z])/g, "$1 $2");
+      }
+      return word;
+    }).join(" ");
+    
+    // Capitalize first letter of each word
+    return capitalized
+      .split(" ")
+      .map(word => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase())
+      .join(" ");
+  };
+
+  /**
+   * Stock quantity cell component
+   */
+  const StockQuantityCell = ({ quantity }: { quantity: number | null | undefined }) => {
+    const isValidQuantity =
+      quantity != null && typeof quantity === "number";
+
+    return (
+      <p
+        className="text-xs font-medium"
+        style={{
+          color: "#000000",
+        }}
+      >
+        {isValidQuantity ? quantity.toLocaleString() : "N/A"}
+      </p>
+    );
+  };
+
+  // Dynamic title based on uploaded file
+  const pageTitle = uploadedFile
+    ? `${uploadedFile.name} - Orders - Pencarrie Integration`
+    : "Orders - Pencarrie Integration";
+
   return (
     <>
+      <Head>
+        <title>{pageTitle}</title>
+      </Head>
       <LoadingBar loading={isUploading || isFetchingStock} />
       <div
         className="h-[calc(100vh-64px)] flex flex-col overflow-hidden"
@@ -611,7 +679,7 @@ export const Upload: NextPage = () => {
                               className="text-xs sm:text-sm leading-none"
                               style={{ color: "#7C3AED", fontWeight: 600 }}
                             >
-                              {header.replace(/^\uFEFF/, "")}
+                              {formatHeaderName(header)}
                             </p>
                           </th>
                         ))}
@@ -647,21 +715,10 @@ export const Upload: NextPage = () => {
                                 className="px-2 sm:px-3 py-2 whitespace-nowrap"
                                 style={{ width: "auto" }}
                               >
-                                {header === "Stock Quantity" ? (
-                                  <p
-                                    className="text-xs font-medium"
-                                    style={{
-                                      color: (row as any).stockQuantity !== null
-                                        ? (row as any).stockQuantity > 0
-                                          ? "#059669"
-                                          : "#DC2626"
-                                        : "#6B7280",
-                                    }}
-                                  >
-                                    {(row as any).stockQuantity !== null
-                                      ? (row as any).stockQuantity.toLocaleString()
-                                      : "N/A"}
-                                  </p>
+                                {header === "PC Stock" ? (
+                                  <StockQuantityCell
+                                    quantity={(row as any).stockQuantity}
+                                  />
                                 ) : isImageField(header) && row[header] ? (
                                   <div className="flex items-center">
                                     <img

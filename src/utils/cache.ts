@@ -185,28 +185,9 @@ export async function getOrFetchCSV(): Promise<{
 
         clearTimeout(timeoutId);
 
-        // Handle rate limiting (429)
+        // Handle rate limiting (429) - don't retry, just throw error
         if (response.status === 429) {
-          const retryAfter = response.headers.get("Retry-After");
-          const waitTime = retryAfter
-            ? parseInt(retryAfter, 10) * 1000
-            : Math.min(1000 * Math.pow(2, attempt), 30000);
-
-          if (attempt < maxRetries) {
-            console.log(
-              `⏳ Rate limited (429). Waiting ${
-                waitTime / 1000
-              }s before retry ${attempt + 1}/${maxRetries}...`
-            );
-            await new Promise((resolve) => setTimeout(resolve, waitTime));
-            continue;
-          } else {
-            throw new Error(
-              `Rate limited (429). Please try again later. Retry-After: ${
-                retryAfter || "unknown"
-              }`
-            );
-          }
+          throw new Error("Rate limited. Please try again later.");
         }
 
         if (!response.ok) {

@@ -40,13 +40,15 @@ export const Products: NextPage = () => {
         `/api/products?page=${page}&perPage=${itemsPerPage}`
       );
 
-      if (!response.ok) {
-        throw new Error(`HTTP error! status: ${response.status}`);
-      }
-
       const data = await response.json();
 
-      if (data.success && data.data) {
+      if (!response.ok || !data.success) {
+        const errorMessage = data.error || `HTTP error! status: ${response.status}`;
+        showToast.error(errorMessage);
+        return;
+      }
+
+      if (data.data) {
         setCurrentData(data.data);
         setFilteredData(data.data);
         setCurrentPage(data.page || page);
@@ -86,9 +88,6 @@ export const Products: NextPage = () => {
 
           setTableHeaders(orderedHeaders);
         }
-      } else {
-        const errorMessage = data.error || "Failed to fetch page";
-        showToast.error(errorMessage);
       }
     } catch (err) {
       const errorMessage =

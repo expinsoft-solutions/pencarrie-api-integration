@@ -1,4 +1,5 @@
 import { parse } from "csv-parse";
+import { createReadStream } from "fs";
 import type { NextApiRequest, NextApiResponse } from "next";
 import {
   getOrFetchCSV,
@@ -62,22 +63,26 @@ function getPageFromParsed(
 }
 
 /**
- * Parse the entire CSV into memory (used when ?all=true)
+ * Parse CSV from file stream (never loads entire CSV into memory)
  */
 async function parseAllCSV(
-  csvContent: string
+  csvFilePath: string
 ): Promise<Record<string, string>[]> {
   return new Promise((resolve, reject) => {
     const results: Record<string, string>[] = [];
-    const parser = parse(csvContent, {
+    const fileStream = createReadStream(csvFilePath, { encoding: "utf-8" });
+    const parser = parse({
       columns: true,
       skip_empty_lines: true,
       trim: true,
     });
 
+    fileStream.pipe(parser);
+
     parser.on("data", (row: Record<string, string>) => results.push(row));
     parser.on("end", () => resolve(results));
     parser.on("error", reject);
+    fileStream.on("error", reject);
   });
 }
 
@@ -93,7 +98,7 @@ export default async function handler(
   }
 
   try {
-    const { csvContent, filename } = await getOrFetchCSV();
+    const { csvFilePath, filename } = await getOrFetchCSV();
     const allParam = req.query.all === "true";
     const page = Math.max(parseInt(req.query.page as string, 10) || 1, 1);
     const pageSize = getPageSize(req.query.perPage);
@@ -102,7 +107,8 @@ export default async function handler(
     let parsedRecords = getParsedCache()?.records;
 
     if (!parsedRecords) {
-      parsedRecords = await parseAllCSV(csvContent);
+      // Parse CSV from file stream (never loads entire CSV into memory)
+      parsedRecords = await parseAllCSV(csvFilePath);
       setParsedCache(parsedRecords, filename);
     }
 

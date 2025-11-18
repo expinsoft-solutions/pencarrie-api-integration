@@ -8,13 +8,14 @@ const isDevelopment = process.env.NODE_ENV === "development";
 const isProduction = process.env.NODE_ENV === "production";
 
 // Database configuration - require env vars in production
-const DB_NAME = process.env.DB_NAME || (isProduction ? undefined : "pencarrie_db");
+const DB_NAME =
+  process.env.DB_NAME || (isProduction ? undefined : "pencarrie_db");
 const DB_USER = process.env.DB_USER || (isProduction ? undefined : "root");
 const DB_PASSWORD = process.env.DB_PASSWORD || (isProduction ? undefined : "");
 const DB_HOST = process.env.DB_HOST || (isProduction ? undefined : "localhost");
 const DB_PORT = parseInt(process.env.DB_PORT || "3306", 10);
 
-// Validate required environment variables in production
+// Validate required environment variables
 if (isProduction) {
   if (!DB_NAME || !DB_USER || DB_PASSWORD === undefined || !DB_HOST) {
     throw new Error(
@@ -22,6 +23,19 @@ if (isProduction) {
     );
   }
 }
+
+// Ensure all required values are defined (TypeScript type narrowing)
+if (!DB_NAME || !DB_USER || DB_PASSWORD === undefined || !DB_HOST) {
+  throw new Error(
+    "Database configuration is incomplete. Please set DB_NAME, DB_USER, DB_PASSWORD, and DB_HOST environment variables."
+  );
+}
+
+// Type-safe database configuration values
+const databaseName: string = DB_NAME;
+const databaseUser: string = DB_USER;
+const databasePassword: string = DB_PASSWORD;
+const databaseHost: string = DB_HOST;
 
 // Debug logging in development
 if (isDevelopment) {
@@ -37,8 +51,8 @@ if (isDevelopment) {
 /**
  * Sequelize instance configured for MySQL
  */
-const sequelize = new Sequelize(DB_NAME, DB_USER, DB_PASSWORD, {
-  host: DB_HOST,
+const sequelize = new Sequelize(databaseName, databaseUser, databasePassword, {
+  host: databaseHost,
   port: DB_PORT,
   dialect: "mysql",
   logging: isDevelopment ? console.log : false,

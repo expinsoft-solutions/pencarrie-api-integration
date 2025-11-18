@@ -1,17 +1,16 @@
 import { FC, ReactNode } from "react";
 import { Toaster } from "sonner";
-import { Navbar } from "./Navbar";
 
-interface LayoutProps {
+interface UnprotectedLayoutProps {
   children: ReactNode;
 }
 
-export const Layout: FC<LayoutProps> = ({ children }) => {
+export const UnprotectedLayout: FC<UnprotectedLayoutProps> = ({ children }) => {
   return (
     <>
-      <Navbar />
       {children}
       <Toaster position="top-right" richColors />
     </>
   );
 };
+

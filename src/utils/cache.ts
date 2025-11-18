@@ -14,7 +14,7 @@ type ParsedCacheEntry = {
   timestamp: number;
 };
 
-const CACHE_TTL_MS = 30 * 60 * 1000;
+const CACHE_TTL_MS = 60 * 60 * 1000;
 // Cache location:
 // - Vercel: /tmp (ephemeral but writable)
 // - cPanel/Production: Root directory .cache (persists, same level as server.js)

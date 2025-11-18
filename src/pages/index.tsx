@@ -1,11 +1,12 @@
 import type { NextPage } from "next";
 import Head from "next/head";
+import { ProtectedRoute } from "../components/ProtectedRoute";
 
 export const Home: NextPage = () => {
 	return (
-		<>
+		<ProtectedRoute>
 			<Head>
-				<title>Home - Pencarrie Integration</title>
+				<title>Home</title>
 			</Head>
 			<div className="h-[calc(100vh-64px)] flex items-center justify-center" style={{ backgroundColor: '#FFFFFF' }}>
 				<div className="text-center">
@@ -17,7 +18,7 @@ export const Home: NextPage = () => {
 					</p>
 				</div>
 			</div>
-		</>
+		</ProtectedRoute>
 	);
 };
 

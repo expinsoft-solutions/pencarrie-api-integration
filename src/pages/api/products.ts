@@ -1,6 +1,7 @@
 import { parse } from "csv-parse";
 import { createReadStream } from "fs";
-import type { NextApiRequest, NextApiResponse } from "next";
+import type { NextApiResponse } from "next";
+import { AuthenticatedRequest, withAuth } from "../../server/middleware/auth";
 import {
   getOrFetchCSV,
   getParsedCache,
@@ -86,8 +87,8 @@ async function parseAllCSV(
   });
 }
 
-export default async function handler(
-  req: NextApiRequest,
+async function handler(
+  req: AuthenticatedRequest,
   res: NextApiResponse<ProductsResponse>
 ) {
   if (req.method !== "GET") {
@@ -158,3 +159,5 @@ export default async function handler(
     });
   }
 }
+
+export default withAuth(handler);

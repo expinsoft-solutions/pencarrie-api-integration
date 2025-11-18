@@ -190,7 +190,7 @@ export const Products: NextPage = () => {
   return (
     <>
       <Head>
-        <title>Products - Pencarrie Integration</title>
+        <title>Products</title>
       </Head>
       <LoadingBar loading={loading} />
       <div

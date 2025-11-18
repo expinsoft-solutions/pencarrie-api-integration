@@ -391,8 +391,8 @@ export const Upload: NextPage = () => {
 
   // Dynamic title based on uploaded file
   const pageTitle = uploadedFile
-    ? `${uploadedFile.name} - Orders - Pencarrie Integration`
-    : "Orders - Pencarrie Integration";
+    ? `${uploadedFile.name} - Orders`
+    : "Orders";
 
   return (
     <>

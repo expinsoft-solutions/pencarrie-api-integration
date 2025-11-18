@@ -5,9 +5,10 @@ interface ButtonProps {
   onClick?: () => void;
   disabled?: boolean;
   className?: string;
+  type?: 'button' | 'submit' | 'reset';
 }
 
-export const Button: FC<ButtonProps> = ({ children, onClick, disabled, className, ...props }) => {
+export const Button: FC<ButtonProps> = ({ children, onClick, disabled, className, type = 'button', ...props }) => {
   const baseClasses = "rounded-md px-3.5 py-2.5 text-sm font-semibold shadow-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 transition duration-200";
   const combinedClasses = className ? `${baseClasses} ${className}` : baseClasses;
   
@@ -21,7 +22,7 @@ export const Button: FC<ButtonProps> = ({ children, onClick, disabled, className
   
   return (
     <button
-      type="button"
+      type={type}
       className={combinedClasses}
       style={buttonStyle}
       disabled={disabled}

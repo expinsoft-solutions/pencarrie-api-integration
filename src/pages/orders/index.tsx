@@ -4,7 +4,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import * as XLSX from "xlsx";
 import { LoadingBar } from "../../components/LoadingBar";
 import { getStockCSV } from "../../services/pencarrie";
-import { getAllProducts } from "../../services/products";
+import { getProductsBySkus } from "../../services/products";
 import type { StockCSVData } from "../../types/pencarrie";
 import {
   addStockToProducts,
@@ -146,10 +146,8 @@ export const Upload: NextPage = () => {
   >([]);
   const [skuField, setSkuField] = useState<string | null>(null);
   const [isFetchingProducts, setIsFetchingProducts] = useState(false);
-  const [productLookup, setProductLookup] = useState<Map<
-    string,
-    Record<string, string>
-  > | null>(null);
+  const [productLookup, setProductLookup] =
+    useState<Map<string, Record<string, string>> | null>(null);
   const [productFieldMap, setProductFieldMap] = useState<
     Record<ProductFieldKey, string | null>
   >(DEFAULT_PRODUCT_FIELD_MAP);
@@ -268,9 +266,11 @@ export const Upload: NextPage = () => {
         const detectedSkuField = detectSkuField(headers);
         setSkuField(detectedSkuField);
 
-        // Reset stock data when new file is uploaded
+        // Reset cached lookups when new file is uploaded
         setStockData(null);
         setProductsWithStock([]);
+        setProductLookup(null);
+        setProductFieldMap(DEFAULT_PRODUCT_FIELD_MAP);
       } catch (err) {
         const errorMessage =
           err instanceof Error ? err.message : "Failed to process file";
@@ -369,25 +369,12 @@ export const Upload: NextPage = () => {
    * Detect SKU field from column headers
    */
   const detectSkuField = useCallback((headers: string[]): string | null => {
-    const skuPatterns = [
-      "sku",
-      "product code",
-      "product_code",
-      "item code",
-      "item_code",
-      "code",
-    ];
-
     for (const header of headers) {
       const cleanHeader = header
         .replace(/^\uFEFF/, "")
         .trim()
         .toLowerCase();
-      if (
-        skuPatterns.some(
-          (pattern) => cleanHeader === pattern || cleanHeader.includes(pattern),
-        )
-      ) {
+      if (cleanHeader === "sku") {
         return header;
       }
     }
@@ -439,7 +426,7 @@ export const Upload: NextPage = () => {
   }, [csvData, skuField, stockData]);
 
   /**
-   * Fetch and cache full product catalog for enrichment
+   * Fetch product metadata only for SKUs present in the uploaded file
    */
   useEffect(() => {
     let isCancelled = false;
@@ -449,16 +436,34 @@ export const Upload: NextPage = () => {
         return;
       }
 
+      const normalizedSkus = Array.from(
+        new Set(
+          csvData
+            .map((row) => row[skuField])
+            .filter(Boolean)
+            .map((sku) => normalizeSkuForComparison(String(sku)))
+            .filter((sku) => sku.length > 0),
+        ),
+      );
+
+      if (!normalizedSkus.length) {
+        return;
+      }
+
       setIsFetchingProducts(true);
       try {
-        const products = await getAllProducts();
+        const matchedProducts = await getProductsBySkus(normalizedSkus);
 
-        if (!products.length) {
-          showToast.error("Product catalog is empty");
+        if (isCancelled) {
           return;
         }
 
-        const headers = Object.keys(products[0]);
+        if (!matchedProducts.length) {
+          showToast.error("No matching products found for provided SKUs");
+          return;
+        }
+
+        const headers = Object.keys(matchedProducts[0]);
         const productSkuField = detectSkuField(headers);
 
         if (!productSkuField) {
@@ -467,23 +472,17 @@ export const Upload: NextPage = () => {
         }
 
         const lookup = new Map<string, Record<string, string>>();
-        products.forEach((product) => {
+        matchedProducts.forEach((product) => {
           const skuValue = product[productSkuField];
           if (!skuValue) {
             return;
           }
           const normalizedSku = normalizeSkuForComparison(String(skuValue));
-          if (!normalizedSku) {
+          if (!normalizedSku || lookup.has(normalizedSku)) {
             return;
           }
-          if (!lookup.has(normalizedSku)) {
-            lookup.set(normalizedSku, product);
-          }
+          lookup.set(normalizedSku, product);
         });
-
-        if (isCancelled) {
-          return;
-        }
 
         setProductLookup(lookup);
         setProductFieldMap({
@@ -1013,6 +1012,8 @@ export const Upload: NextPage = () => {
                         setStockData(null);
                         setProductsWithStock([]);
                         setSkuField(null);
+                        setProductLookup(null);
+                        setProductFieldMap(DEFAULT_PRODUCT_FIELD_MAP);
                         if (fileInputRef.current) {
                           fileInputRef.current.value = "";
                         }

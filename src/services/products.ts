@@ -1,20 +1,30 @@
-type ProductsApiResponse = {
+type MatchProductsResponse = {
   success: boolean;
   data?: Record<string, string>[];
   error?: string;
 };
 
-/**
- * Fetch the complete set of products from the cached CSV via API route.
- */
-export async function getAllProducts(): Promise<Record<string, string>[]> {
-  const response = await fetch("/api/products?all=true");
-  const payload = (await response.json()) as ProductsApiResponse;
+export async function getProductsBySkus(
+  normalizedSkus: string[]
+): Promise<Record<string, string>[]> {
+  if (!normalizedSkus.length) {
+    return [];
+  }
+
+  const response = await fetch("/api/products/match", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ skus: normalizedSkus }),
+  });
+
+  const payload = (await response.json()) as MatchProductsResponse;
 
   if (!response.ok || !payload.success || !payload.data) {
     const message =
       payload.error ||
-      `Unable to fetch products: ${response.status} ${response.statusText}`;
+      `Unable to fetch product matches: ${response.status} ${response.statusText}`;
     throw new Error(message);
   }
 

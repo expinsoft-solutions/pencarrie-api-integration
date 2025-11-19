@@ -31,7 +31,7 @@ function extractSkuMiddlePart(sku: string): string {
  *
  * Example: "001M.BLK.28/R" → "001M BLK 28/R"
  */
-function normalizeSkuForComparison(sku: string): string {
+export function normalizeSkuForComparison(sku: string): string {
   const middlePart = extractSkuMiddlePart(sku);
   // Replace dots with spaces for matching
   return middlePart.replace(/\./g, " ").toUpperCase().trim();

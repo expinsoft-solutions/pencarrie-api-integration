@@ -4,8 +4,12 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import * as XLSX from "xlsx";
 import { LoadingBar } from "../../components/LoadingBar";
 import { getStockCSV } from "../../services/pencarrie";
+import { getAllProducts } from "../../services/products";
 import type { StockCSVData } from "../../types/pencarrie";
-import { addStockToProducts } from "../../utils/stock-matcher";
+import {
+  addStockToProducts,
+  normalizeSkuForComparison,
+} from "../../utils/stock-matcher";
 import { showToast } from "../../utils/toast";
 
 const parseCSVLine = (line: string): string[] => {
@@ -38,6 +42,93 @@ const parseCSVLine = (line: string): string[] => {
   return result;
 };
 
+type ProductFieldKey =
+  | "frontImage"
+  | "title"
+  | "brand"
+  | "colourwayName"
+  | "size"
+  | "singleListPrice"
+  | "category";
+
+const PRODUCT_FIELD_CONFIG: Record<
+  ProductFieldKey,
+  { header: string; candidates: string[] }
+> = {
+  frontImage: {
+    header: "Front Image",
+    candidates: ["front image", "image", "product image", "front_image"],
+  },
+  title: {
+    header: "Title",
+    candidates: ["title", "product title", "name"],
+  },
+  brand: {
+    header: "Brand",
+    candidates: ["brand"],
+  },
+  colourwayName: {
+    header: "Colourway Name",
+    candidates: ["colourway name", "colourway", "colorway name", "colorway"],
+  },
+  size: {
+    header: "Size",
+    candidates: ["size", "product size"],
+  },
+  singleListPrice: {
+    header: "Single List Price",
+    candidates: ["single list price", "list price", "price"],
+  },
+  category: {
+    header: "Category",
+    candidates: ["category", "type"],
+  },
+};
+
+const PRODUCT_COLUMN_HEADERS = Object.values(PRODUCT_FIELD_CONFIG).map(
+  (config) => config.header,
+);
+
+const DEFAULT_PRODUCT_FIELD_MAP: Record<ProductFieldKey, string | null> = {
+  frontImage: null,
+  title: null,
+  brand: null,
+  colourwayName: null,
+  size: null,
+  singleListPrice: null,
+  category: null,
+};
+
+const findHeaderMatch = (
+  headers: string[],
+  candidates: string[],
+): string | null => {
+  for (const candidate of candidates) {
+    const match = headers.find(
+      (header) =>
+        header
+          .replace(/^\uFEFF/, "")
+          .trim()
+          .toLowerCase() === candidate.toLowerCase(),
+    );
+    if (match) {
+      return match;
+    }
+  }
+  return null;
+};
+
+const formatPriceValue = (value: string | undefined): string => {
+  if (!value) {
+    return "";
+  }
+  const parsed = Number(value);
+  if (Number.isNaN(parsed)) {
+    return value;
+  }
+  return parsed.toFixed(2);
+};
+
 export const Upload: NextPage = () => {
   const [isDragging, setIsDragging] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
@@ -51,9 +142,17 @@ export const Upload: NextPage = () => {
   const [stockData, setStockData] = useState<StockCSVData | null>(null);
   const [isFetchingStock, setIsFetchingStock] = useState(false);
   const [productsWithStock, setProductsWithStock] = useState<
-    Array<Record<string, string> & { stockQuantity: number | null }>
+    Array<Record<string, any> & { stockQuantity: number | null }>
   >([]);
   const [skuField, setSkuField] = useState<string | null>(null);
+  const [isFetchingProducts, setIsFetchingProducts] = useState(false);
+  const [productLookup, setProductLookup] = useState<Map<
+    string,
+    Record<string, string>
+  > | null>(null);
+  const [productFieldMap, setProductFieldMap] = useState<
+    Record<ProductFieldKey, string | null>
+  >(DEFAULT_PRODUCT_FIELD_MAP);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const validateFile = (file: File): boolean => {
@@ -71,16 +170,16 @@ export const Upload: NextPage = () => {
 
     const headers = parseCSVLine(lines[0]).map((h) => h.replace(/^"|"$/g, ""));
     const rows: Record<string, string>[] = [];
-    
+
     for (let i = 1; i < lines.length; i++) {
       const values = parseCSVLine(lines[i]).map((v) => v.replace(/^"|"$/g, ""));
-      
+
       // Check if row is completely empty
       const isEmptyRow = values.every((value) => value.trim() === "");
       if (isEmptyRow) {
         continue; // Skip empty rows
       }
-      
+
       const row: Record<string, string> = {};
       headers.forEach((header, index) => {
         row[header] = values[index] || "";
@@ -106,20 +205,22 @@ export const Upload: NextPage = () => {
 
       const headers = jsonData[0].map((h) => String(h || "").trim());
       const rows: Record<string, string>[] = [];
-      
+
       for (let i = 1; i < jsonData.length; i++) {
         const rowData = jsonData[i];
-        
+
         // Check if row is completely empty
-        const isEmptyRow = !rowData || rowData.every((cell: any) => {
-          const value = String(cell || "").trim();
-          return value === "";
-        });
-        
+        const isEmptyRow =
+          !rowData ||
+          rowData.every((cell: any) => {
+            const value = String(cell || "").trim();
+            return value === "";
+          });
+
         if (isEmptyRow) {
           continue; // Skip empty rows
         }
-        
+
         const row: Record<string, string> = {};
         headers.forEach((header, index) => {
           row[header] = String(rowData[index] || "").trim();
@@ -129,7 +230,7 @@ export const Upload: NextPage = () => {
 
       return rows;
     },
-    []
+    [],
   );
 
   const handleFile = useCallback(
@@ -162,11 +263,11 @@ export const Upload: NextPage = () => {
         setTableHeaders(headers);
         setCsvData(parsedData);
         setFilteredData(parsedData);
-        
+
         // Auto-detect SKU field
         const detectedSkuField = detectSkuField(headers);
         setSkuField(detectedSkuField);
-        
+
         // Reset stock data when new file is uploaded
         setStockData(null);
         setProductsWithStock([]);
@@ -181,7 +282,7 @@ export const Upload: NextPage = () => {
         setIsUploading(false);
       }
     },
-    [parseCSV, parseXLSX]
+    [parseCSV, parseXLSX],
   );
 
   const handleDragEnter = useCallback((e: React.DragEvent) => {
@@ -212,7 +313,7 @@ export const Upload: NextPage = () => {
         handleFile(files[0]);
       }
     },
-    [handleFile]
+    [handleFile],
   );
 
   const handleFileInputChange = useCallback(
@@ -223,7 +324,7 @@ export const Upload: NextPage = () => {
         handleFile(file);
       }
     },
-    [handleFile]
+    [handleFile],
   );
 
   const handleClick = useCallback((e?: React.MouseEvent) => {
@@ -248,7 +349,8 @@ export const Upload: NextPage = () => {
     if (!csvData) return;
 
     // Use productsWithStock if available, otherwise use csvData
-    const dataToFilter = productsWithStock.length > 0 ? productsWithStock : csvData;
+    const dataToFilter =
+      productsWithStock.length > 0 ? productsWithStock : csvData;
 
     if (!searchQuery.trim()) {
       setFilteredData(dataToFilter as Record<string, string>[]);
@@ -257,7 +359,7 @@ export const Upload: NextPage = () => {
 
     const filtered = dataToFilter.filter((row) => {
       return Object.values(row).some((value) =>
-        String(value).toLowerCase().includes(searchQuery.toLowerCase())
+        String(value).toLowerCase().includes(searchQuery.toLowerCase()),
       );
     });
     setFilteredData(filtered as Record<string, string>[]);
@@ -266,7 +368,7 @@ export const Upload: NextPage = () => {
   /**
    * Detect SKU field from column headers
    */
-  const detectSkuField = (headers: string[]): string | null => {
+  const detectSkuField = useCallback((headers: string[]): string | null => {
     const skuPatterns = [
       "sku",
       "product code",
@@ -277,18 +379,20 @@ export const Upload: NextPage = () => {
     ];
 
     for (const header of headers) {
-      const cleanHeader = header.replace(/^\uFEFF/, "").trim().toLowerCase();
+      const cleanHeader = header
+        .replace(/^\uFEFF/, "")
+        .trim()
+        .toLowerCase();
       if (
         skuPatterns.some(
-          (pattern) =>
-            cleanHeader === pattern || cleanHeader.includes(pattern)
+          (pattern) => cleanHeader === pattern || cleanHeader.includes(pattern),
         )
       ) {
         return header;
       }
     }
     return null;
-  };
+  }, []);
 
   /**
    * Auto-fetch stock when file is loaded and SKU field is detected
@@ -303,32 +407,284 @@ export const Upload: NextPage = () => {
       try {
         const stock = await getStockCSV({ customerCode: "" });
         setStockData(stock);
-
-        const matched = addStockToProducts(csvData, stock, skuField);
-        setProductsWithStock(matched);
-
-        // Insert "PC Stock" column right after SKU column
-        if (!tableHeaders.includes("PC Stock") && skuField) {
-          const skuIndex = tableHeaders.indexOf(skuField);
-          if (skuIndex !== -1) {
-            // Insert after SKU column
-            const newHeaders = [...tableHeaders];
-            newHeaders.splice(skuIndex + 1, 0, "PC Stock");
-            setTableHeaders(newHeaders);
-          } else {
-            // Fallback: add at end if SKU not found
-            setTableHeaders([...tableHeaders, "PC Stock"]);
-          }
-        }
       } catch (error) {
         console.error("Failed to fetch stock:", error);
+        let message = "Failed to fetch stock";
+        if (error instanceof Error) {
+          message = error.message;
+        } else if (
+          error &&
+          typeof error === "object" &&
+          "message" in error &&
+          typeof (error as any).message === "string"
+        ) {
+          message = (error as any).message;
+        } else if (
+          error &&
+          typeof error === "object" &&
+          "status" in error &&
+          "statusText" in error
+        ) {
+          message = `Stock API error: ${(error as any).status} ${
+            (error as any).statusText
+          }`;
+        }
+        showToast.error(message);
       } finally {
         setIsFetchingStock(false);
       }
     };
 
     fetchStock();
-  }, [csvData, skuField, stockData, tableHeaders]);
+  }, [csvData, skuField, stockData]);
+
+  /**
+   * Fetch and cache full product catalog for enrichment
+   */
+  useEffect(() => {
+    let isCancelled = false;
+
+    const fetchProducts = async () => {
+      if (!csvData?.length || !skuField || productLookup) {
+        return;
+      }
+
+      setIsFetchingProducts(true);
+      try {
+        const products = await getAllProducts();
+
+        if (!products.length) {
+          showToast.error("Product catalog is empty");
+          return;
+        }
+
+        const headers = Object.keys(products[0]);
+        const productSkuField = detectSkuField(headers);
+
+        if (!productSkuField) {
+          showToast.error("Unable to detect SKU field in product catalog");
+          return;
+        }
+
+        const lookup = new Map<string, Record<string, string>>();
+        products.forEach((product) => {
+          const skuValue = product[productSkuField];
+          if (!skuValue) {
+            return;
+          }
+          const normalizedSku = normalizeSkuForComparison(String(skuValue));
+          if (!normalizedSku) {
+            return;
+          }
+          if (!lookup.has(normalizedSku)) {
+            lookup.set(normalizedSku, product);
+          }
+        });
+
+        if (isCancelled) {
+          return;
+        }
+
+        setProductLookup(lookup);
+        setProductFieldMap({
+          frontImage: findHeaderMatch(
+            headers,
+            PRODUCT_FIELD_CONFIG.frontImage.candidates,
+          ),
+          title: findHeaderMatch(
+            headers,
+            PRODUCT_FIELD_CONFIG.title.candidates,
+          ),
+          brand: findHeaderMatch(
+            headers,
+            PRODUCT_FIELD_CONFIG.brand.candidates,
+          ),
+          colourwayName: findHeaderMatch(
+            headers,
+            PRODUCT_FIELD_CONFIG.colourwayName.candidates,
+          ),
+          size: findHeaderMatch(headers, PRODUCT_FIELD_CONFIG.size.candidates),
+          singleListPrice: findHeaderMatch(
+            headers,
+            PRODUCT_FIELD_CONFIG.singleListPrice.candidates,
+          ),
+          category: findHeaderMatch(
+            headers,
+            PRODUCT_FIELD_CONFIG.category.candidates,
+          ),
+        });
+      } catch (error) {
+        if (!isCancelled) {
+          const message =
+            error instanceof Error
+              ? error.message
+              : "Failed to fetch product catalog";
+          showToast.error(message);
+        }
+      } finally {
+        if (!isCancelled) {
+          setIsFetchingProducts(false);
+        }
+      }
+    };
+
+    fetchProducts();
+
+    return () => {
+      isCancelled = true;
+    };
+  }, [csvData, skuField, productLookup, detectSkuField]);
+
+  /**
+   * Combine uploaded rows with available stock & product metadata
+   */
+  useEffect(() => {
+    if (!csvData?.length || !skuField) {
+      return;
+    }
+
+    if (!stockData && !productLookup) {
+      return;
+    }
+
+    let enrichedRows: Array<
+      Record<string, string> & { stockQuantity?: number | null }
+    > = stockData
+      ? addStockToProducts(csvData, stockData, skuField)
+      : csvData.map((row) => ({ ...row }));
+
+    if (productLookup) {
+      enrichedRows = enrichedRows.map((row) => {
+        const updatedRow: Record<string, any> = { ...row };
+        PRODUCT_COLUMN_HEADERS.forEach((header) => {
+          if (!(header in updatedRow)) {
+            updatedRow[header] = "";
+          }
+        });
+
+        const skuValue = row[skuField];
+        if (!skuValue) {
+          return updatedRow;
+        }
+
+        const normalizedSku = normalizeSkuForComparison(String(skuValue));
+        const matchedProduct = productLookup.get(normalizedSku);
+
+        if (!matchedProduct) {
+          return updatedRow;
+        }
+
+        (Object.keys(PRODUCT_FIELD_CONFIG) as ProductFieldKey[]).forEach(
+          (key) => {
+            const config = PRODUCT_FIELD_CONFIG[key];
+            const sourceField = productFieldMap[key];
+            if (!sourceField) {
+              updatedRow[config.header] = "";
+              return;
+            }
+
+            const sourceValue = matchedProduct[sourceField];
+            if (key === "singleListPrice") {
+              updatedRow[config.header] = formatPriceValue(sourceValue);
+            } else {
+              updatedRow[config.header] = sourceValue || "";
+            }
+          },
+        );
+
+        return updatedRow;
+      });
+    }
+
+    setProductsWithStock(
+      enrichedRows.map((row) => {
+        const existingQuantity = (row as any).stockQuantity;
+        let normalizedQuantity: number | null = null;
+        if (typeof existingQuantity === "number") {
+          normalizedQuantity = existingQuantity;
+        } else if (
+          existingQuantity !== undefined &&
+          existingQuantity !== null &&
+          !Number.isNaN(Number(existingQuantity))
+        ) {
+          normalizedQuantity = Number(existingQuantity);
+        }
+
+        return {
+          ...row,
+          stockQuantity: normalizedQuantity,
+        };
+      }),
+    );
+  }, [csvData, skuField, stockData, productLookup, productFieldMap]);
+
+  /**
+   * Ensure derived columns (product metadata & stock) exist in the table
+   */
+  useEffect(() => {
+    if (!tableHeaders.length || !skuField) {
+      return;
+    }
+
+    const needsProductColumns = Boolean(productLookup);
+    const needsStockColumn = Boolean(stockData);
+
+    if (!needsProductColumns && !needsStockColumn) {
+      return;
+    }
+
+    const frontImageHeader = PRODUCT_FIELD_CONFIG.frontImage.header;
+
+    setTableHeaders((current) => {
+      if (!current.length) {
+        return current;
+      }
+
+      let updated = false;
+      let nextHeaders = [...current];
+      const seenHeaders = new Set(nextHeaders);
+
+      if (needsProductColumns && !seenHeaders.has(frontImageHeader)) {
+        nextHeaders = [frontImageHeader, ...nextHeaders];
+        seenHeaders.add(frontImageHeader);
+        updated = true;
+      }
+
+      const columnsToInsert: string[] = [];
+
+      if (needsProductColumns) {
+        PRODUCT_COLUMN_HEADERS.forEach((header) => {
+          if (header === frontImageHeader) {
+            return;
+          }
+          if (!seenHeaders.has(header)) {
+            columnsToInsert.push(header);
+            seenHeaders.add(header);
+          }
+        });
+      }
+
+      if (needsStockColumn && !seenHeaders.has("PC Stock")) {
+        columnsToInsert.push("PC Stock");
+        seenHeaders.add("PC Stock");
+      }
+
+      if (!columnsToInsert.length) {
+        return updated ? nextHeaders : current;
+      }
+
+      const skuIndex = nextHeaders.indexOf(skuField);
+      if (skuIndex === -1) {
+        updated = true;
+        return [...nextHeaders, ...columnsToInsert];
+      }
+
+      const finalHeaders = [...nextHeaders];
+      finalHeaders.splice(skuIndex + 1, 0, ...columnsToInsert);
+      updated = true;
+      return finalHeaders;
+    });
+  }, [tableHeaders, skuField, productLookup, stockData]);
 
   const isImageField = (header: string): boolean => {
     const cleanHeader = header
@@ -349,33 +705,38 @@ export const Upload: NextPage = () => {
   const formatHeaderName = (header: string): string => {
     // Remove BOM and trim
     let formatted = header.replace(/^\uFEFF/, "").trim();
-    
+
     // Replace underscores and hyphens with spaces
     formatted = formatted.replace(/[_-]/g, " ");
-    
+
     // Split by spaces and capitalize each word
-    const words = formatted.split(/\s+/).filter(word => word.length > 0);
-    const capitalized = words.map(word => {
-      // Handle camelCase: "productName" → "Product Name"
-      if (/^[a-z]+[A-Z]/.test(word)) {
-        return word.replace(/([a-z])([A-Z])/g, "$1 $2");
-      }
-      return word;
-    }).join(" ");
-    
+    const words = formatted.split(/\s+/).filter((word) => word.length > 0);
+    const capitalized = words
+      .map((word) => {
+        // Handle camelCase: "productName" → "Product Name"
+        if (/^[a-z]+[A-Z]/.test(word)) {
+          return word.replace(/([a-z])([A-Z])/g, "$1 $2");
+        }
+        return word;
+      })
+      .join(" ");
+
     // Capitalize first letter of each word
     return capitalized
       .split(" ")
-      .map(word => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase())
+      .map((word) => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase())
       .join(" ");
   };
 
   /**
    * Stock quantity cell component
    */
-  const StockQuantityCell = ({ quantity }: { quantity: number | null | undefined }) => {
-    const isValidQuantity =
-      quantity != null && typeof quantity === "number";
+  const StockQuantityCell = ({
+    quantity,
+  }: {
+    quantity: number | null | undefined;
+  }) => {
+    const isValidQuantity = quantity != null && typeof quantity === "number";
 
     return (
       <p
@@ -389,17 +750,87 @@ export const Upload: NextPage = () => {
     );
   };
 
+  const canExport =
+    Boolean(productLookup && stockData) &&
+    Boolean(filteredData && filteredData.length > 0);
+
+  const handleExport = useCallback(() => {
+    if (!canExport || !filteredData || filteredData.length === 0) {
+      return;
+    }
+
+    const exportHeaders = tableHeaders.filter(
+      (header) => header !== PRODUCT_FIELD_CONFIG.frontImage.header,
+    );
+
+    const rows = filteredData.map((row) => {
+      const typedRow = row as Record<string, any>;
+      const exportRow: Record<string, string | number | null> = {};
+
+      exportHeaders.forEach((header) => {
+        if (header === "PC Stock") {
+          const quantity = typedRow.stockQuantity;
+          exportRow[header] =
+            typeof quantity === "number" || quantity === null
+              ? quantity
+              : (quantity ?? "");
+        } else {
+          exportRow[header] = typedRow[header] ?? "";
+        }
+      });
+
+      if (!stockData && exportHeaders.includes("PC Stock")) {
+        exportRow["PC Stock"] = "";
+      }
+
+      return exportRow;
+    });
+
+    const headerRow = exportHeaders.map((header) => formatHeaderName(header));
+    const csvRows = [
+      headerRow,
+      ...rows.map((row) => exportHeaders.map((header) => row[header] ?? "")),
+    ];
+
+    const csvContent = csvRows
+      .map((row) =>
+        row
+          .map((cell) => {
+            if (cell === null || cell === undefined || cell === "") {
+              return "";
+            }
+            const stringValue = String(cell);
+            if (/[",\n]/.test(stringValue)) {
+              return `"${stringValue.replace(/"/g, '""')}"`;
+            }
+            return stringValue;
+          })
+          .join(","),
+      )
+      .join("\n");
+
+    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    const baseName = uploadedFile?.name?.replace(/\.[^/.]+$/, "") || "orders";
+    const timestamp = new Date().toISOString().split("T")[0];
+    link.download = `${baseName}-export-${timestamp}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+  }, [canExport, filteredData, stockData, tableHeaders, uploadedFile]);
+
   // Dynamic title based on uploaded file
-  const pageTitle = uploadedFile
-    ? `${uploadedFile.name} - Orders`
-    : "Orders";
+  const pageTitle = uploadedFile ? `${uploadedFile.name} - Orders` : "Orders";
 
   return (
     <>
       <Head>
         <title>{pageTitle}</title>
       </Head>
-      <LoadingBar loading={isUploading || isFetchingStock} />
+      <LoadingBar
+        loading={isUploading || isFetchingStock || isFetchingProducts}
+      />
       <div
         className="h-[calc(100vh-64px)] flex flex-col overflow-hidden"
         style={{ backgroundColor: "#FFFFFF" }}
@@ -428,7 +859,11 @@ export const Upload: NextPage = () => {
         </div>
 
         <div className="flex-1 min-h-0 px-4 md:px-6 lg:px-8 pb-4 overflow-auto">
-          <div className={`max-w-7xl mx-auto ${!csvData ? 'h-full flex items-center' : ''}`}>
+          <div
+            className={`max-w-90xl mx-auto ${
+              !csvData ? "h-full flex items-center" : ""
+            }`}
+          >
             {!uploadedFile && (
               <div
                 onDragEnter={handleDragEnter}
@@ -610,8 +1045,8 @@ export const Upload: NextPage = () => {
                     </button>
                   </div>
                 )}
-                <div className="w-full sm:w-auto sm:max-w-sm min-w-[200px] relative">
-                  <div className="relative">
+                <div className="w-full sm:w-auto flex flex-col sm:flex-row gap-3 sm:items-center">
+                  <div className="relative sm:min-w-[200px] flex-1 sm:flex-none">
                     <input
                       className="w-full pr-11 h-10 pl-3 py-2 text-sm rounded transition duration-200 ease focus:outline-none shadow-sm focus:shadow-md"
                       style={{
@@ -648,6 +1083,21 @@ export const Upload: NextPage = () => {
                       </svg>
                     </button>
                   </div>
+                  <button
+                    type="button"
+                    onClick={handleExport}
+                    disabled={!canExport}
+                    className="px-4 py-2 rounded-lg text-sm font-medium transition-colors flex items-center justify-center"
+                    style={{
+                      backgroundColor: canExport ? "#7C3AED" : "#E5E7EB",
+                      color: canExport ? "#FFFFFF" : "#9CA3AF",
+                      cursor: canExport ? "pointer" : "not-allowed",
+                      border: "none",
+                      minWidth: "140px",
+                    }}
+                  >
+                    Export
+                  </button>
                 </div>
               </div>
 
@@ -662,7 +1112,7 @@ export const Upload: NextPage = () => {
                 }}
               >
                 <div className="overflow-x-auto">
-                  <table className="text-left table-auto">
+                  <table className="text-left w-full table-auto">
                     <thead className="sticky top-0 z-10">
                       <tr>
                         {tableHeaders.map((header) => (

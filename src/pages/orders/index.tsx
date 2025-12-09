@@ -5,6 +5,7 @@ import * as XLSX from "xlsx";
 import { LoadingBar } from "../../components/LoadingBar";
 import { getStockCSV } from "../../services/pencarrie";
 import { getProductsBySkus } from "../../services/products";
+import { getRalawiseStock } from "../../services/ralawise";
 import type { StockCSVData } from "../../types/pencarrie";
 import {
   addStockToProducts,
@@ -23,15 +24,12 @@ const parseCSVLine = (line: string): string[] => {
 
     if (char === '"') {
       if (inQuotes && nextChar === '"') {
-        // Escaped quote
         current += '"';
-        i++; // Skip next quote
+        i++;
       } else {
-        // Toggle quote state
         inQuotes = !inQuotes;
       }
     } else if (char === "," && !inQuotes) {
-      // Field separator
       result.push(current.trim());
       current = "";
     } else {
@@ -86,7 +84,7 @@ const PRODUCT_FIELD_CONFIG: Record<
 };
 
 const PRODUCT_COLUMN_HEADERS = Object.values(PRODUCT_FIELD_CONFIG).map(
-  (config) => config.header,
+  (config) => config.header
 );
 
 const DEFAULT_PRODUCT_FIELD_MAP: Record<ProductFieldKey, string | null> = {
@@ -101,7 +99,7 @@ const DEFAULT_PRODUCT_FIELD_MAP: Record<ProductFieldKey, string | null> = {
 
 const findHeaderMatch = (
   headers: string[],
-  candidates: string[],
+  candidates: string[]
 ): string | null => {
   for (const candidate of candidates) {
     const match = headers.find(
@@ -109,7 +107,7 @@ const findHeaderMatch = (
         header
           .replace(/^\uFEFF/, "")
           .trim()
-          .toLowerCase() === candidate.toLowerCase(),
+          .toLowerCase() === candidate.toLowerCase()
     );
     if (match) {
       return match;
@@ -129,6 +127,23 @@ const formatPriceValue = (value: string | undefined): string => {
   return parsed.toFixed(2);
 };
 
+const NoImageIcon = () => (
+  <svg
+    xmlns="http://www.w3.org/2000/svg"
+    fill="none"
+    viewBox="0 0 24 24"
+    strokeWidth={1.5}
+    stroke="currentColor"
+    className="w-6 h-6 text-gray-400"
+  >
+    <path
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      d="m2.25 15.75 5.159-5.159a2.25 2.25 0 0 1 3.182 0l5.159 5.159m-1.5-1.5 1.409-1.409a2.25 2.25 0 0 1 3.182 0l2.909 2.909m-18 3.75h16.5a1.5 1.5 0 0 0 1.5-1.5V6a1.5 1.5 0 0 0-1.5-1.5H3.75A1.5 1.5 0 0 0 2.25 6v12a1.5 1.5 0 0 0 1.5 1.5Zm10.5-11.25h.008v.008h-.008V8.25Zm.375 0a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0Z"
+    />
+  </svg>
+);
+
 export const Upload: NextPage = () => {
   const [isDragging, setIsDragging] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
@@ -140,18 +155,30 @@ export const Upload: NextPage = () => {
     Record<string, string>[] | null
   >(null);
   const [stockData, setStockData] = useState<StockCSVData | null>(null);
+  const [ralawiseStockData, setRalawiseStockData] = useState<Record<
+    string,
+    { quantity: number; name?: string; color?: string; size?: string }
+  > | null>(null);
   const [isFetchingStock, setIsFetchingStock] = useState(false);
   const [productsWithStock, setProductsWithStock] = useState<
-    Array<Record<string, any> & { stockQuantity: number | null }>
+    Array<
+      Record<string, any> & {
+        stockQuantity: number | null;
+        ralawiseStockQuantity: number | null;
+      }
+    >
   >([]);
   const [skuField, setSkuField] = useState<string | null>(null);
   const [isFetchingProducts, setIsFetchingProducts] = useState(false);
-  const [productLookup, setProductLookup] =
-    useState<Map<string, Record<string, string>> | null>(null);
+  const [productLookup, setProductLookup] = useState<Map<
+    string,
+    Record<string, string>
+  > | null>(null);
   const [productFieldMap, setProductFieldMap] = useState<
     Record<ProductFieldKey, string | null>
   >(DEFAULT_PRODUCT_FIELD_MAP);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const fetchLockRef = useRef(false);
 
   const validateFile = (file: File): boolean => {
     const fileName = file.name.toLowerCase();
@@ -172,10 +199,9 @@ export const Upload: NextPage = () => {
     for (let i = 1; i < lines.length; i++) {
       const values = parseCSVLine(lines[i]).map((v) => v.replace(/^"|"$/g, ""));
 
-      // Check if row is completely empty
       const isEmptyRow = values.every((value) => value.trim() === "");
       if (isEmptyRow) {
-        continue; // Skip empty rows
+        continue;
       }
 
       const row: Record<string, string> = {};
@@ -216,7 +242,7 @@ export const Upload: NextPage = () => {
           });
 
         if (isEmptyRow) {
-          continue; // Skip empty rows
+          continue;
         }
 
         const row: Record<string, string> = {};
@@ -228,7 +254,7 @@ export const Upload: NextPage = () => {
 
       return rows;
     },
-    [],
+    []
   );
 
   const handleFile = useCallback(
@@ -241,6 +267,7 @@ export const Upload: NextPage = () => {
       setIsUploading(true);
       setCsvData(null);
       setTableHeaders([]);
+      fetchLockRef.current = false;
 
       try {
         const fileName = file.name.toLowerCase();
@@ -268,6 +295,7 @@ export const Upload: NextPage = () => {
 
         // Reset cached lookups when new file is uploaded
         setStockData(null);
+        setRalawiseStockData(null);
         setProductsWithStock([]);
         setProductLookup(null);
         setProductFieldMap(DEFAULT_PRODUCT_FIELD_MAP);
@@ -282,7 +310,7 @@ export const Upload: NextPage = () => {
         setIsUploading(false);
       }
     },
-    [parseCSV, parseXLSX],
+    [parseCSV, parseXLSX]
   );
 
   const handleDragEnter = useCallback((e: React.DragEvent) => {
@@ -313,7 +341,7 @@ export const Upload: NextPage = () => {
         handleFile(files[0]);
       }
     },
-    [handleFile],
+    [handleFile]
   );
 
   const handleFileInputChange = useCallback(
@@ -324,7 +352,7 @@ export const Upload: NextPage = () => {
         handleFile(file);
       }
     },
-    [handleFile],
+    [handleFile]
   );
 
   const handleClick = useCallback((e?: React.MouseEvent) => {
@@ -359,7 +387,7 @@ export const Upload: NextPage = () => {
 
     const filtered = dataToFilter.filter((row) => {
       return Object.values(row).some((value) =>
-        String(value).toLowerCase().includes(searchQuery.toLowerCase()),
+        String(value).toLowerCase().includes(searchQuery.toLowerCase())
       );
     });
     setFilteredData(filtered as Record<string, string>[]);
@@ -386,44 +414,95 @@ export const Upload: NextPage = () => {
    */
   useEffect(() => {
     const fetchStock = async () => {
-      if (!csvData?.length || !skuField || stockData) {
+      if (!csvData?.length || !skuField) {
         return;
       }
 
-      setIsFetchingStock(true);
-      try {
-        const stock = await getStockCSV({ customerCode: "" });
-        setStockData(stock);
-      } catch (error) {
-        console.error("Failed to fetch stock:", error);
-        let message = "Failed to fetch stock";
-        if (error instanceof Error) {
-          message = error.message;
-        } else if (
-          error &&
-          typeof error === "object" &&
-          "message" in error &&
-          typeof (error as any).message === "string"
-        ) {
-          message = (error as any).message;
-        } else if (
-          error &&
-          typeof error === "object" &&
-          "status" in error &&
-          "statusText" in error
-        ) {
-          message = `Stock API error: ${(error as any).status} ${
-            (error as any).statusText
-          }`;
-        }
-        showToast.error(message);
-      } finally {
-        setIsFetchingStock(false);
+      if (stockData && ralawiseStockData) {
+        return;
       }
+
+      if (fetchLockRef.current) {
+        return;
+      }
+      fetchLockRef.current = true;
+
+      setIsFetchingStock(true);
+
+      // Define independent fetch operations
+      const fetchPenCarrie = async () => {
+        if (stockData) return;
+
+        const hasPenCarrieSkus = csvData.some((row) => {
+          const s = String(row[skuField] || "").trim();
+          return s && !s.startsWith("RAL+");
+        });
+
+        if (!hasPenCarrieSkus) {
+          return;
+        }
+
+        try {
+          const stock = await getStockCSV({ customerCode: "" });
+          setStockData(stock);
+        } catch (error) {
+          console.error("Failed to fetch PenCarrie stock:", error);
+          let message = "Failed to fetch PenCarrie stock";
+          if (error instanceof Error) {
+            message = error.message;
+          } else if (
+            error &&
+            typeof error === "object" &&
+            "message" in error &&
+            typeof (error as any).message === "string"
+          ) {
+            message = (error as any).message;
+          } else if (
+            error &&
+            typeof error === "object" &&
+            "status" in error &&
+            "statusText" in error
+          ) {
+            message = `PC Stock API error: ${(error as any).status} ${
+              (error as any).statusText
+            }`;
+          }
+          showToast.error(message);
+        }
+      };
+
+      const fetchRalawise = async () => {
+        if (ralawiseStockData) return;
+        try {
+          const ralSkus = csvData
+            .map((row) => row[skuField])
+            .filter(Boolean)
+            .map((s) => String(s).trim())
+            .filter((s) => s.startsWith("RAL+"));
+
+          const cleanRalSkus = ralSkus
+            .map((s) => {
+              const parts = s.split("+");
+              return parts.length > 1 ? parts[1] : s;
+            })
+            .filter(Boolean);
+
+          if (cleanRalSkus.length > 0) {
+            const ralStock = await getRalawiseStock(cleanRalSkus);
+            setRalawiseStockData(ralStock);
+          }
+        } catch (error) {
+          console.error("Failed to fetch Ralawise stock:", error);
+          showToast.error("Failed to fetch Ralawise stock");
+        }
+      };
+
+      await Promise.all([fetchPenCarrie(), fetchRalawise()]);
+      setIsFetchingStock(false);
     };
 
     fetchStock();
-  }, [csvData, skuField, stockData]);
+  }, [csvData, skuField, stockData, ralawiseStockData]);
 
   /**
    * Fetch product metadata only for SKUs present in the uploaded file
@@ -441,15 +520,9 @@ export const Upload: NextPage = () => {
           csvData
             .map((row) => row[skuField])
             .filter(Boolean)
-            .map((sku) => normalizeSkuForComparison(String(sku)))
-            .filter((sku) => sku.length > 0),
-        ),
+            .map((s) => String(s).trim())
+        )
       );
-
-      if (!normalizedSkus.length) {
-        return;
-      }
-
       setIsFetchingProducts(true);
       try {
         const matchedProducts = await getProductsBySkus(normalizedSkus);
@@ -488,28 +561,28 @@ export const Upload: NextPage = () => {
         setProductFieldMap({
           frontImage: findHeaderMatch(
             headers,
-            PRODUCT_FIELD_CONFIG.frontImage.candidates,
+            PRODUCT_FIELD_CONFIG.frontImage.candidates
           ),
           title: findHeaderMatch(
             headers,
-            PRODUCT_FIELD_CONFIG.title.candidates,
+            PRODUCT_FIELD_CONFIG.title.candidates
           ),
           brand: findHeaderMatch(
             headers,
-            PRODUCT_FIELD_CONFIG.brand.candidates,
+            PRODUCT_FIELD_CONFIG.brand.candidates
           ),
           colourwayName: findHeaderMatch(
             headers,
-            PRODUCT_FIELD_CONFIG.colourwayName.candidates,
+            PRODUCT_FIELD_CONFIG.colourwayName.candidates
           ),
           size: findHeaderMatch(headers, PRODUCT_FIELD_CONFIG.size.candidates),
           singleListPrice: findHeaderMatch(
             headers,
-            PRODUCT_FIELD_CONFIG.singleListPrice.candidates,
+            PRODUCT_FIELD_CONFIG.singleListPrice.candidates
           ),
           category: findHeaderMatch(
             headers,
-            PRODUCT_FIELD_CONFIG.category.candidates,
+            PRODUCT_FIELD_CONFIG.category.candidates
           ),
         });
       } catch (error) {
@@ -534,20 +607,20 @@ export const Upload: NextPage = () => {
     };
   }, [csvData, skuField, productLookup, detectSkuField]);
 
-  /**
-   * Combine uploaded rows with available stock & product metadata
-   */
   useEffect(() => {
     if (!csvData?.length || !skuField) {
       return;
     }
 
-    if (!stockData && !productLookup) {
+    if (!stockData && !productLookup && !ralawiseStockData) {
       return;
     }
 
     let enrichedRows: Array<
-      Record<string, string> & { stockQuantity?: number | null }
+      Record<string, string> & {
+        stockQuantity?: number | null;
+        ralawiseStockQuantity?: number | null;
+      }
     > = stockData
       ? addStockToProducts(csvData, stockData, skuField)
       : csvData.map((row) => ({ ...row }));
@@ -588,7 +661,7 @@ export const Upload: NextPage = () => {
             } else {
               updatedRow[config.header] = sourceValue || "";
             }
-          },
+          }
         );
 
         return updatedRow;
@@ -598,24 +671,67 @@ export const Upload: NextPage = () => {
     setProductsWithStock(
       enrichedRows.map((row) => {
         const existingQuantity = (row as any).stockQuantity;
-        let normalizedQuantity: number | null = null;
-        if (typeof existingQuantity === "number") {
-          normalizedQuantity = existingQuantity;
-        } else if (
-          existingQuantity !== undefined &&
-          existingQuantity !== null &&
-          !Number.isNaN(Number(existingQuantity))
-        ) {
-          normalizedQuantity = Number(existingQuantity);
+
+        let displayStock: number | null = null;
+        let isRalawise = false;
+
+        const skuValue = row[skuField];
+        if (skuValue) {
+          const skuStr = String(skuValue).trim();
+          if (skuStr.startsWith("RAL+")) {
+            isRalawise = true;
+            if (ralawiseStockData) {
+              const parts = skuStr.split("+");
+              const cleanSku = parts.length > 1 ? parts[1] : skuStr;
+              if (ralawiseStockData[cleanSku] !== undefined) {
+                const data = ralawiseStockData[cleanSku];
+                displayStock = data.quantity;
+
+                // Populate product metadata if missing
+                if (data.name && !row[PRODUCT_FIELD_CONFIG.title.header]) {
+                  row[PRODUCT_FIELD_CONFIG.title.header] = data.name;
+                }
+                if (
+                  data.color &&
+                  !row[PRODUCT_FIELD_CONFIG.colourwayName.header]
+                ) {
+                  row[PRODUCT_FIELD_CONFIG.colourwayName.header] = data.color;
+                }
+                if (data.size && !row[PRODUCT_FIELD_CONFIG.size.header]) {
+                  row[PRODUCT_FIELD_CONFIG.size.header] = data.size;
+                }
+              }
+            }
+          } else {
+            if (typeof existingQuantity === "number") {
+              displayStock = existingQuantity;
+            } else if (
+              existingQuantity !== undefined &&
+              existingQuantity !== null &&
+              !Number.isNaN(Number(existingQuantity))
+            ) {
+              displayStock = Number(existingQuantity);
+            }
+          }
         }
 
         return {
           ...row,
-          stockQuantity: normalizedQuantity,
+          stockQuantity: displayStock,
+          // Keep raw values if needed for debugging, but UI will use stockQuantity
+          ralawiseStockQuantity: isRalawise ? displayStock : null,
+          isRalawiseProduct: isRalawise,
         };
-      }),
+      })
     );
-  }, [csvData, skuField, stockData, productLookup, productFieldMap]);
+  }, [
+    csvData,
+    skuField,
+    stockData,
+    ralawiseStockData,
+    productLookup,
+    productFieldMap,
+  ]);
 
   /**
    * Ensure derived columns (product metadata & stock) exist in the table
@@ -625,10 +741,10 @@ export const Upload: NextPage = () => {
       return;
     }
 
-    const needsProductColumns = Boolean(productLookup);
-    const needsStockColumn = Boolean(stockData);
+    const needsProductColumns = Boolean(productLookup || ralawiseStockData);
+    const hasAnyStockData = Boolean(stockData || ralawiseStockData);
 
-    if (!needsProductColumns && !needsStockColumn) {
+    if (!needsProductColumns && !hasAnyStockData) {
       return;
     }
 
@@ -663,27 +779,33 @@ export const Upload: NextPage = () => {
         });
       }
 
-      if (needsStockColumn && !seenHeaders.has("PC Stock")) {
-        columnsToInsert.push("PC Stock");
-        seenHeaders.add("PC Stock");
+      // Insert product columns near SKU
+      if (columnsToInsert.length > 0) {
+        const skuIndex = nextHeaders.indexOf(skuField);
+        if (skuIndex !== -1) {
+          nextHeaders.splice(skuIndex + 1, 0, ...columnsToInsert);
+          updated = true;
+        } else {
+          // Fallback if SKU not found (rare)
+          nextHeaders.push(...columnsToInsert);
+          updated = true;
+        }
       }
 
-      if (!columnsToInsert.length) {
-        return updated ? nextHeaders : current;
-      }
-
-      const skuIndex = nextHeaders.indexOf(skuField);
-      if (skuIndex === -1) {
+      // Always force Stock to be the very last column
+      if (hasAnyStockData) {
+        // Remove existing Stock if present (to re-add at end)
+        const stockIndex = nextHeaders.indexOf("Stock");
+        if (stockIndex !== -1) {
+          nextHeaders.splice(stockIndex, 1);
+        }
+        nextHeaders.push("Stock");
         updated = true;
-        return [...nextHeaders, ...columnsToInsert];
       }
 
-      const finalHeaders = [...nextHeaders];
-      finalHeaders.splice(skuIndex + 1, 0, ...columnsToInsert);
-      updated = true;
-      return finalHeaders;
+      return updated ? nextHeaders : current;
     });
-  }, [tableHeaders, skuField, productLookup, stockData]);
+  }, [tableHeaders, skuField, productLookup, stockData, ralawiseStockData]);
 
   const isImageField = (header: string): boolean => {
     const cleanHeader = header
@@ -750,7 +872,7 @@ export const Upload: NextPage = () => {
   };
 
   const canExport =
-    Boolean(productLookup && stockData) &&
+    Boolean(productLookup && (stockData || ralawiseStockData)) &&
     Boolean(filteredData && filteredData.length > 0);
 
   const handleExport = useCallback(() => {
@@ -759,7 +881,7 @@ export const Upload: NextPage = () => {
     }
 
     const exportHeaders = tableHeaders.filter(
-      (header) => header !== PRODUCT_FIELD_CONFIG.frontImage.header,
+      (header) => header !== PRODUCT_FIELD_CONFIG.frontImage.header
     );
 
     const rows = filteredData.map((row) => {
@@ -767,20 +889,17 @@ export const Upload: NextPage = () => {
       const exportRow: Record<string, string | number | null> = {};
 
       exportHeaders.forEach((header) => {
-        if (header === "PC Stock") {
+        if (header === "Stock") {
+          // Use the consolidated stockQuantity field
           const quantity = typedRow.stockQuantity;
           exportRow[header] =
             typeof quantity === "number" || quantity === null
               ? quantity
-              : (quantity ?? "");
+              : quantity ?? "";
         } else {
           exportRow[header] = typedRow[header] ?? "";
         }
       });
-
-      if (!stockData && exportHeaders.includes("PC Stock")) {
-        exportRow["PC Stock"] = "";
-      }
 
       return exportRow;
     });
@@ -804,7 +923,7 @@ export const Upload: NextPage = () => {
             }
             return stringValue;
           })
-          .join(","),
+          .join(",")
       )
       .join("\n");
 
@@ -1166,23 +1285,29 @@ export const Upload: NextPage = () => {
                                 className="px-2 sm:px-3 py-2 whitespace-nowrap"
                                 style={{ width: "auto" }}
                               >
-                                {header === "PC Stock" ? (
+                                {header === "Stock" ? (
                                   <StockQuantityCell
                                     quantity={(row as any).stockQuantity}
                                   />
-                                ) : isImageField(header) && row[header] ? (
-                                  <div className="flex items-center">
-                                    <img
-                                      src={row[header]}
-                                      alt="Image"
-                                      className="w-8 h-8 sm:w-12 sm:h-12 object-cover rounded"
-                                      onError={(e) => {
-                                        const target =
-                                          e.target as HTMLImageElement;
-                                        target.style.display = "none";
-                                      }}
-                                    />
-                                  </div>
+                                ) : isImageField(header) ? (
+                                  row[header] ? (
+                                    <div className="flex items-center">
+                                      <img
+                                        src={row[header]}
+                                        alt="Image"
+                                        className="w-8 h-8 sm:w-12 sm:h-12 object-cover rounded"
+                                        onError={(e) => {
+                                          const target =
+                                            e.target as HTMLImageElement;
+                                          target.style.display = "none";
+                                        }}
+                                      />
+                                    </div>
+                                  ) : (
+                                    <div className="flex items-center justify-center w-8 h-8 sm:w-12 sm:h-12 bg-gray-50 rounded border border-gray-200">
+                                      <NoImageIcon />
+                                    </div>
+                                  )
                                 ) : (
                                   <p
                                     className="text-xs"

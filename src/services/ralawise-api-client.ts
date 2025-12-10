@@ -57,6 +57,21 @@ export type RalawiseProductData = {
   size?: string;
 };
 
+/**
+ * Extract Ralawise product ID from full SKU format
+ * Format: RAL+{ID}+P1
+ * Example: RAL+ZA061BKYEL+P1 -> ZA061BKYEL
+ */
+function extractRalawiseId(sku: string): string {
+  const parts = sku.split("+");
+  if (parts.length >= 3 && parts[0] === "RAL") {
+    // Extract everything between RAL and the last part (P1, P2, etc.)
+    return parts.slice(1, -1).join("+");
+  }
+  // If format doesn't match, return original SKU
+  return sku;
+}
+
 export class RalawiseApiClient {
   private token: string | null = null;
   private tokenExpiry: number | null = null;
@@ -166,8 +181,11 @@ export class RalawiseApiClient {
     try {
       const token = await this.getToken();
 
+      // Extract the Ralawise product ID from the full SKU (e.g., RAL+ZA061BKYEL+P1 -> ZA061BKYEL)
+      const productId = extractRalawiseId(sku);
+
       const response = await fetch(
-        `${this.config.baseUrl}/inventory/${encodeURIComponent(sku)}`,
+        `${this.config.baseUrl}/inventory/${encodeURIComponent(productId)}`,
         {
           headers: {
             Authorization: `Bearer ${token}`,
@@ -245,7 +263,7 @@ export class RalawiseApiClient {
     skus: string[]
   ): Promise<Record<string, RalawiseProductData>> {
     const results: Record<string, RalawiseProductData> = {};
-    const batchSize = 5;
+    const batchSize = 20;
 
     for (let i = 0; i < skus.length; i += batchSize) {
       const batch = skus.slice(i, i + batchSize);

@@ -14,7 +14,7 @@ type ParsedCacheEntry = {
   timestamp: number;
 };
 
-const CACHE_TTL_MS = 60 * 60 * 1000;
+const CACHE_TTL_MS = 120 * 60 * 1000;
 // Cache location:
 // - Vercel: /tmp (ephemeral but writable)
 // - cPanel/Production: Root directory .cache (persists, same level as server.js)
@@ -24,8 +24,8 @@ const CACHE_DIR = process.env.VERCEL
   ? "/tmp"
   : path.join(process.cwd(), ".cache");
 const CACHE_FILE = path.join(CACHE_DIR, "products.csv");
-const CACHE_META = path.join(CACHE_DIR, "cache.json");
 const CACHE_ZIP = path.join(CACHE_DIR, "products.zip");
+const CACHE_META = path.join(CACHE_DIR, "products_cache.json");
 
 let memoryCache: CacheEntry | null = null;
 let parsedCache: ParsedCacheEntry | null = null;

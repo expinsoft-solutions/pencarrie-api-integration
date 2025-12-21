@@ -11,7 +11,7 @@ export const LoadingBar: FC<LoadingBarProps> = ({
   loading,
   color = "#FFFFFF",
   height = "3px",
-  zIndex = 50,
+  zIndex = 150,
 }) => {
   if (!loading) return null;
 

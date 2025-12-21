@@ -101,3 +101,24 @@ export function addStockToProducts<T extends Record<string, any>>(
     };
   });
 }
+
+/**
+ * Extract Ralawise product ID from full SKU format
+ * Format: RAL+{ID}+P1
+ * Example: RAL+ZA061BKYEL+P1 -> ZA061BKYEL
+ */
+export function extractRalawiseId(sku: string): string {
+  if (!sku.startsWith("RAL+")) return sku;
+  
+  const parts = sku.split("+");
+  // Case: RAL+ID+P1 (standard)
+  if (parts.length >= 3) {
+    return parts.slice(1, -1).join("+");
+  }
+  // Case: RAL+ID
+  if (parts.length === 2) {
+    return parts[1];
+  }
+  
+  return sku;
+}

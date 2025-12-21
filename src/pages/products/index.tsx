@@ -24,8 +24,9 @@ export const Products: NextPage = () => {
 
   const displayFields = [
     "Front Image",
-    "Title",
     "﻿SKU",
+    "StockQuantity",
+    "Title",
     "Single List Price",
     "Type",
     "Brand",
@@ -156,6 +157,8 @@ export const Products: NextPage = () => {
       type: "Category",
       brand: "Brand",
       "supplier code": "Supplier Code",
+      "stockquantity": "Stock",
+      "stock": "Stock",
     };
 
     if (fieldMap[lowerHeader]) {
@@ -187,396 +190,219 @@ export const Products: NextPage = () => {
     return `${numValue.toFixed(2)}`;
   };
 
+  /**
+   * Stock quantity cell component with minimalist indicators
+   */
+  const StockQuantityCell = ({
+    quantity,
+  }: {
+    quantity: number | null | undefined;
+  }) => {
+    const isValidQuantity = quantity != null && typeof quantity === "number";
+    
+    // Minimalist color mapping for status dots
+    let dotColor = "bg-gray-300";
+    let statusText = "N/A";
+
+    if (isValidQuantity) {
+      if (quantity === 0) {
+        dotColor = "bg-rose-500";
+        statusText = "Out of Stock";
+      } else if (quantity < 10) {
+        dotColor = "bg-orange-400";
+        statusText = "Low Stock";
+      } else if (quantity < 50) {
+        dotColor = "bg-amber-400";
+        statusText = "Limited";
+      } else {
+        dotColor = "bg-emerald-500";
+        statusText = "In Stock";
+      }
+    }
+
+    return (
+      <div className="flex items-center gap-3">
+        <div className={`w-1.5 h-1.5 rounded-full shrink-0 ${isValidQuantity ? dotColor : 'bg-gray-300 shadow-sm animate-pulse'}`}></div>
+        <div className="flex flex-col">
+          <p className={`text-xs font-bold tracking-tight ${isValidQuantity ? 'text-gray-900' : 'text-gray-400'}`}>
+            {isValidQuantity ? quantity.toLocaleString() : "—"}
+          </p>
+        </div>
+      </div>
+    );
+  };
+
   return (
     <>
       <Head>
-        <title>Products</title>
+        <title>Products | Inventory</title>
       </Head>
-      <LoadingBar loading={loading} />
-      <div
-        className="h-[calc(100vh-64px)] flex flex-col overflow-hidden"
-        style={{ backgroundColor: "#FFFFFF" }}
-      >
-        <div className="w-full px-4 md:px-6 lg:px-8 pt-4 pb-2 flex-shrink-0">
-          <div className="w-full flex justify-between items-center mb-3 mt-1 pl-3">
-            <div>
-              <h3
-                className="text-xl font-medium"
-                style={{ color: "#000000", fontSize: "20px" }}
-              >
-                Products
-              </h3>
-              <p
-                className="text-xs uppercase tracking-wide"
-                style={{
-                  color: "#4B5563",
-                  fontSize: "12px",
-                  letterSpacing: "0.05em",
-                }}
-              >
-                Overview of all products
-              </p>
+      <LoadingBar loading={loading} color="#5B4DFF" />
+      <div className="h-[calc(100vh-64px)] flex flex-col overflow-hidden bg-indigo-50/10">
+        <div className="w-full px-4 md:px-6 lg:px-8 py-4 flex-shrink-0 border-b border-indigo-100/50 bg-white/80 backdrop-blur-xl shadow-[0_1px_3px_rgba(79,70,229,0.02)] relative">
+          <div className="absolute inset-0 bg-indigo-50/5 pointer-events-none"></div>
+          <div className="max-w-9xl mx-auto flex flex-col md:flex-row md:items-center justify-between gap-4 relative z-10">
+            <div className="flex items-center gap-6">
+              <div className="flex items-center gap-3">
+                <div className="w-1 h-5 bg-gradient-to-b from-violet-600 to-indigo-600 rounded-full shadow-[0_0_12px_rgba(124,58,237,0.4)]"></div>
+                <h3 className="text-xl font-black tracking-tight text-gray-900">
+                  Product Inventory
+                </h3>
+              </div>
             </div>
-            <div className="ml-3">
-              <div className="w-full max-w-sm min-w-[200px] relative">
-                <div className="relative">
-                  <input
-                    className="w-full pr-11 h-10 pl-3 py-2 text-sm rounded transition duration-200 ease focus:outline-none shadow-sm focus:shadow-md"
-                    style={{
-                      backgroundColor: "#FFFFFF",
-                      color: "#000000",
-                      borderColor: "#E5E7EB",
-                      borderWidth: "1px",
-                    }}
-                    placeholder="Search for product..."
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    onFocus={(e) => (e.target.style.borderColor = "#7C3AED")}
-                    onBlur={(e) => (e.target.style.borderColor = "#E5E7EB")}
-                  />
-                  <button
-                    className="absolute h-8 w-8 right-1 top-1 my-auto px-2 flex items-center rounded"
-                    style={{ backgroundColor: "#FFFFFF" }}
-                    type="button"
-                  >
-                    <svg
-                      xmlns="http://www.w3.org/2000/svg"
-                      fill="none"
-                      viewBox="0 0 24 24"
-                      strokeWidth={3}
-                      stroke="currentColor"
-                      className="w-8 h-8"
-                      style={{ color: "#4B5563" }}
-                    >
-                      <path
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        d="m21 21-5.197-5.197m0 0A7.5 7.5 0 1 0 5.196 5.196a7.5 7.5 0 0 0 10.607 10.607Z"
-                      />
-                    </svg>
-                  </button>
+            
+            <div className="flex items-center gap-4">
+              <div className="relative group">
+                <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
+                  <svg className="h-4 w-4 text-gray-400 group-focus-within:text-violet-600 transition-colors" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="m21 21-5.197-5.197m0 0A7.5 7.5 0 1 0 5.196 5.196a7.5 7.5 0 0 0 10.607 10.607Z" />
+                  </svg>
                 </div>
+                <input
+                  type="text"
+                  className="block w-full max-w-sm pl-10 pr-4 h-10 text-xs font-bold bg-gray-50/50 border-gray-100 rounded-xl focus:ring-4 focus:ring-violet-600/5 focus:border-violet-600 transition-all outline-none"
+                  placeholder="Search products..."
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                />
               </div>
             </div>
           </div>
         </div>
 
-        {loading && !currentData && (
-          <div className="px-4 md:px-6 lg:px-8 pb-2 flex-shrink-0">
-            <div
-              className="p-4 rounded-lg"
-              style={{
-                backgroundColor: "#FFFFFF",
-                borderColor: "#E5E7EB",
-                borderWidth: "1px",
-                color: "#7C3AED",
-                boxShadow: "0 1px 2px rgba(0,0,0,0.05)",
-                borderRadius: "8px",
-              }}
-            >
-              Loading products...
-            </div>
-          </div>
-        )}
+        <div className="flex-1 min-h-0 w-full overflow-hidden flex flex-col items-center">
+          <div className="w-full max-w-[98%] mx-auto px-4 sm:px-6 lg:px-8 mt-6 mb-6 flex flex-col flex-1 overflow-hidden bg-white rounded-3xl border border-gray-100 shadow-[0_8px_30px_rgb(0,0,0,0.04)]">
+            {loading && !currentData && (
+              <div className="p-12 text-center flex-1 flex flex-col items-center justify-center">
+                <div className="w-12 h-12 border-4 border-indigo-600/20 border-t-indigo-600 rounded-full animate-spin mb-4"></div>
+                <p className="text-sm font-bold text-gray-900">Syncing Catalogue</p>
+                <p className="text-xs text-gray-400 mt-1 uppercase tracking-widest font-black">Fetching supplier data...</p>
+              </div>
+            )}
 
-        <div className="flex-1 min-h-0 px-4 md:px-6 lg:px-8 pb-2 overflow-hidden flex flex-col">
-          {filteredData && filteredData.length > 0 && (
-            <div
-              className="relative flex flex-col w-full h-full rounded-lg bg-clip-border"
-              style={{
-                backgroundColor: "#FFFFFF",
-                boxShadow: "0 1px 2px rgba(0,0,0,0.05)",
-                borderRadius: "8px",
-              }}
-            >
-              <div className="overflow-y-auto flex-1 hide-scrollbar">
-                <table className="w-full text-left table-auto">
-                  <thead className="sticky top-0 z-10">
-                    <tr>
-                      {tableHeaders.map((header) => (
-                        <th
-                          key={header}
-                          className="px-3 py-2 border-b"
-                          style={{
-                            borderColor: "#E5E7EB",
-                            backgroundColor: "#FFFFFF",
-                          }}
-                        >
-                          <p
-                            className="text-s leading-none whitespace-nowrap"
-                            style={{ color: "#7C3AED", fontWeight: 600 }}
+            {filteredData && filteredData.length > 0 ? (
+              <>
+                <div className="overflow-auto flex-1 hide-scrollbar">
+                  <table className="w-full text-left table-auto border-separate border-spacing-0">
+                    <thead className="sticky top-0 z-10 bg-white/80 backdrop-blur-md">
+                      <tr>
+                        {tableHeaders.map((header) => (
+                          <th
+                            key={header}
+                            className="px-6 py-2.5 border-b border-gray-100 text-[10px] font-black uppercase tracking-[0.2em] text-gray-400 first:pl-8 last:pr-8"
                           >
                             {formatHeader(header)}
-                          </p>
-                        </th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {filteredData.map((row, index) => (
-                      <tr
-                        key={index}
-                        className="border-b"
-                        style={{
-                          borderColor: "#E5E7EB",
-                          backgroundColor:
-                            index % 2 === 1
-                              ? "rgba(124, 58, 237, 0.03)"
-                              : "transparent",
-                        }}
-                        onMouseEnter={(e) =>
-                          (e.currentTarget.style.backgroundColor =
-                            "rgba(124, 58, 237, 0.05)")
-                        }
-                        onMouseLeave={(e) =>
-                          (e.currentTarget.style.backgroundColor =
-                            index % 2 === 1
-                              ? "rgba(124, 58, 237, 0.03)"
-                              : "transparent")
-                        }
-                      >
-                        {tableHeaders.map((header) => (
-                          <td key={header} className="px-3 py-2">
-                            {isImageField(header) && row[header] ? (
-                              <div className="flex items-center">
-                                <img
-                                  src={row[header]}
-                                  alt="Product"
-                                  className="w-12 h-12 object-cover rounded"
-                                  onError={(e) => {
-                                    const target = e.target as HTMLImageElement;
-                                    target.style.display = "none";
-                                  }}
-                                />
-                              </div>
-                            ) : isPriceField(header) ? (
-                              <p
-                                className="text-xs truncate max-w-xs"
-                                style={{ color: "#000000" }}
-                              >
-                                {formatPrice(row[header])}
-                              </p>
-                            ) : (
-                              <p
-                                className="text-xs truncate max-w-xs"
-                                style={{ color: "#000000" }}
-                              >
-                                {row[header] || "-"}
-                              </p>
-                            )}
-                          </td>
+                          </th>
                         ))}
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-
-              <div
-                className="flex justify-between items-center px-4 py-3 mt-2"
-                style={{ borderTopColor: "#E5E7EB", borderTopWidth: "1px" }}
-              >
-                <div className="text-sm" style={{ color: "#4B5563" }}>
-                  Showing{" "}
-                  <b style={{ color: "#000000" }}>
-                    {getStartIndex()}-{getEndIndex()}
-                  </b>{" "}
-                  of {totalRecords.toLocaleString()}
-                  {totalPages > 0 && (
-                    <span>
-                      {" "}
-                      (Page <b style={{ color: "#000000" }}>
-                        {currentPage}
-                      </b> of <b style={{ color: "#000000" }}>{totalPages}</b>)
-                    </span>
-                  )}
+                    </thead>
+                    <tbody className="divide-y divide-gray-50">
+                      {filteredData.map((row, index) => (
+                        <tr
+                          key={index}
+                          className={`group transition-all duration-200 hover:bg-violet-100/40 ${
+                            index % 2 === 0 ? "bg-white" : "bg-violet-100/20"
+                          }`}
+                        >
+                          {tableHeaders.map((header) => (
+                            <td key={header} className="px-6 py-2.5 first:pl-8 last:pr-8">
+                              {isImageField(header) && row[header] ? (
+                                <div className="w-12 h-12 rounded-xl border border-gray-100 overflow-hidden bg-gray-50">
+                                  <img
+                                    src={row[header]}
+                                    alt="Product"
+                                    className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-110"
+                                    onError={(e) => { (e.target as HTMLImageElement).style.display = "none"; }}
+                                  />
+                                </div>
+                              ) : (header === "StockQuantity" || header === "Stock") ? (
+                                <StockQuantityCell quantity={Number(row[header])} />
+                              ) : isPriceField(header) ? (
+                                <p className="text-xs font-bold text-gray-900">
+                                  {formatPrice(row[header])}
+                                </p>
+                              ) : (
+                                <p className="text-xs font-semibold text-gray-900 leading-relaxed truncate max-w-xs">
+                                  {row[header] || "—"}
+                                </p>
+                              )}
+                            </td>
+                          ))}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
                 </div>
-                <div className="flex items-center gap-2">
-                  <div className="flex items-center gap-2">
-                    <select
-                      value={perPage}
-                      onChange={(e) => setPerPage(Number(e.target.value))}
-                      className="px-3 py-1 min-w-20 min-h-9 text-sm font-normal rounded transition duration-200 ease focus:outline-none"
-                      style={{
-                        backgroundColor: "#FFFFFF",
-                        color: "#000000",
-                        borderColor: "#E5E7EB",
-                        borderWidth: "1px",
-                        cursor: "pointer",
-                        appearance: "none",
-                        backgroundImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='%234B5563' d='M6 9L1 4h10z'/%3E%3C/svg%3E")`,
-                        backgroundRepeat: "no-repeat",
-                        backgroundPosition: "right 8px center",
-                        paddingRight: "32px",
-                      }}
-                      onFocus={(e) => (e.target.style.borderColor = "#7C3AED")}
-                      onBlur={(e) => (e.target.style.borderColor = "#E5E7EB")}
-                      onMouseEnter={(e) => {
-                        e.currentTarget.style.backgroundColor =
-                          "rgba(124, 58, 237, 0.05)";
-                        e.currentTarget.style.borderColor = "#7C3AED";
-                      }}
-                      onMouseLeave={(e) => {
-                        e.currentTarget.style.backgroundColor = "#FFFFFF";
-                        e.currentTarget.style.borderColor = "#E5E7EB";
-                      }}
-                    >
-                      <option value={500}>500</option>
-                      <option value={1000}>1000</option>
-                      <option value={2000}>2000</option>
-                      <option value={5000}>5000</option>
-                    </select>
+
+                <div className="px-8 py-5 border-t border-gray-100 bg-gray-50/30 flex justify-between items-center">
+                  <div className="flex flex-col">
+                    <p className="text-xs font-bold text-gray-900">
+                      Showing {getStartIndex()}-{getEndIndex()}
+                    </p>
+                    <p className="text-[10px] font-medium text-gray-400 uppercase tracking-wider">
+                      of {totalRecords.toLocaleString()} products
+                    </p>
                   </div>
-                  <div className="flex space-x-1">
-                    <button
-                      onClick={handlePrevPage}
-                      disabled={currentPage <= 1 || loading}
-                      className="px-3 py-1 min-w-9 min-h-9 text-sm font-normal rounded transition duration-200 ease"
-                      style={{
-                        backgroundColor: "#FFFFFF",
-                        borderColor: "#E5E7EB",
-                        borderWidth: "1px",
-                        color:
-                          currentPage <= 1 || loading ? "#9CA3AF" : "#000000",
-                        cursor:
-                          currentPage <= 1 || loading
-                            ? "not-allowed"
-                            : "pointer",
-                        opacity: currentPage <= 1 || loading ? 0.5 : 1,
-                      }}
-                      onMouseEnter={(e) => {
-                        if (currentPage > 1 && !loading) {
-                          e.currentTarget.style.backgroundColor =
-                            "rgba(124, 58, 237, 0.05)";
-                          e.currentTarget.style.borderColor = "#7C3AED";
-                          e.currentTarget.style.color = "#7C3AED";
-                        }
-                      }}
-                      onMouseLeave={(e) => {
-                        if (currentPage > 1 && !loading) {
-                          e.currentTarget.style.backgroundColor = "#FFFFFF";
-                          e.currentTarget.style.borderColor = "#E5E7EB";
-                          e.currentTarget.style.color = "#000000";
-                        }
-                      }}
-                    >
-                      Prev
-                    </button>
-                    {Array.from(
-                      { length: Math.min(10, totalPages) },
-                      (_, i) => {
-                        let pageNum;
-                        if (totalPages <= 10) {
-                          pageNum = i + 1;
-                        } else if (currentPage <= 5) {
-                          pageNum = i + 1;
-                        } else if (currentPage >= totalPages - 4) {
-                          pageNum = totalPages - 9 + i;
-                        } else {
-                          pageNum = currentPage - 5 + i;
-                        }
-                        const isActive = currentPage === pageNum;
-                        return (
-                          <button
-                            key={pageNum}
-                            onClick={() => {
-                              loadPage(pageNum, perPage);
-                              setSearchQuery("");
-                            }}
-                            disabled={loading}
-                            className="px-3 py-1 min-w-9 min-h-9 text-sm font-normal border rounded transition duration-200 ease"
-                            style={{
-                              backgroundColor: isActive ? "#7C3AED" : "#FFFFFF",
-                              borderColor: isActive ? "#7C3AED" : "#E5E7EB",
-                              borderWidth: "1px",
-                              color: isActive ? "#FFFFFF" : "#000000",
-                            }}
-                            onMouseEnter={(e) => {
-                              if (!isActive) {
-                                e.currentTarget.style.backgroundColor =
-                                  "rgba(124, 58, 237, 0.05)";
-                                e.currentTarget.style.borderColor = "#7C3AED";
-                                e.currentTarget.style.color = "#7C3AED";
-                              } else {
-                                e.currentTarget.style.backgroundColor =
-                                  "#6D28D9";
-                              }
-                            }}
-                            onMouseLeave={(e) => {
-                              if (!isActive) {
-                                e.currentTarget.style.backgroundColor =
-                                  "#FFFFFF";
-                                e.currentTarget.style.borderColor = "#E5E7EB";
-                                e.currentTarget.style.color = "#000000";
-                              } else {
-                                e.currentTarget.style.backgroundColor =
-                                  "#7C3AED";
-                              }
-                            }}
-                          >
-                            {pageNum}
-                          </button>
-                        );
-                      }
-                    )}
-                    <button
-                      onClick={handleNextPage}
-                      disabled={currentPage >= totalPages || loading}
-                      className="px-3 py-1 min-w-9 min-h-9 text-sm font-normal rounded transition duration-200 ease"
-                      style={{
-                        backgroundColor: "#FFFFFF",
-                        borderColor: "#E5E7EB",
-                        borderWidth: "1px",
-                        color:
-                          currentPage >= totalPages || loading
-                            ? "#9CA3AF"
-                            : "#000000",
-                        cursor:
-                          currentPage >= totalPages || loading
-                            ? "not-allowed"
-                            : "pointer",
-                        opacity: currentPage >= totalPages || loading ? 0.5 : 1,
-                      }}
-                      onMouseEnter={(e) => {
-                        if (currentPage < totalPages && !loading) {
-                          e.currentTarget.style.backgroundColor =
-                            "rgba(124, 58, 237, 0.05)";
-                          e.currentTarget.style.borderColor = "#7C3AED";
-                          e.currentTarget.style.color = "#7C3AED";
-                        }
-                      }}
-                      onMouseLeave={(e) => {
-                        if (currentPage < totalPages && !loading) {
-                          e.currentTarget.style.backgroundColor = "#FFFFFF";
-                          e.currentTarget.style.borderColor = "#E5E7EB";
-                          e.currentTarget.style.color = "#000000";
-                        }
-                      }}
-                    >
-                      Next
-                    </button>
+                  
+                  <div className="flex items-center gap-6">
+                    <div className="flex items-center gap-3">
+                      <span className="text-[10px] font-black uppercase tracking-widest text-gray-400">Per Page</span>
+                      <select
+                        value={perPage}
+                        onChange={(e) => setPerPage(Number(e.target.value))}
+                        className="h-9 pl-3 pr-8 rounded-lg border border-gray-200 text-xs font-bold focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 transition-all duration-200 outline-none appearance-none bg-white cursor-pointer"
+                        style={{
+                          backgroundImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 24 24' stroke='%239CA3AF'%3E%3Cpath stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='M19 9l-7 7-7-7'/%3E%3C/svg%3E")`,
+                          backgroundRepeat: 'no-repeat',
+                          backgroundPosition: 'right 0.5rem center',
+                          backgroundSize: '1.25rem',
+                        }}
+                      >
+                        <option value={500}>500</option>
+                        <option value={1000}>1000</option>
+                        <option value={2000}>2000</option>
+                        <option value={5000}>5000</option>
+                      </select>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                       <button
+                        onClick={handlePrevPage}
+                        disabled={currentPage <= 1 || loading}
+                        className="w-9 h-9 flex items-center justify-center rounded-lg border border-gray-200 enabled:hover:bg-white enabled:hover:border-indigo-600 enabled:hover:text-indigo-600 transition-all duration-200 disabled:opacity-30 disabled:cursor-not-allowed"
+                      >
+                        <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
+                        </svg>
+                      </button>
+                      <div className="px-4 h-9 flex items-center justify-center rounded-lg border border-indigo-100 bg-indigo-50/50 text-indigo-700 text-xs font-black">
+                        {currentPage} / {totalPages}
+                      </div>
+                      <button
+                        onClick={handleNextPage}
+                        disabled={currentPage >= totalPages || loading}
+                        className="w-9 h-9 flex items-center justify-center rounded-lg border border-gray-200 enabled:hover:bg-white enabled:hover:border-indigo-600 enabled:hover:text-indigo-600 transition-all duration-200 disabled:opacity-30 disabled:cursor-not-allowed"
+                      >
+                        <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+                        </svg>
+                      </button>
+                    </div>
                   </div>
                 </div>
+              </>
+            ) : !loading && (
+              <div className="p-20 text-center flex-1 flex flex-col items-center justify-center">
+                <div className="w-16 h-16 rounded-full bg-gray-50 flex items-center justify-center text-gray-300 mb-4">
+                  <svg className="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M20 13V6a2 2 0 00-2-2H6a2 2 0 00-2 2v7m16 0v5a2 2 0 01-2 2H6a2 2 0 01-2-2v-5m16 0h-2.586a1 1 0 00-.707.293l-2.414 2.414a1 1 0 01-.707.293h-3.172a1 1 0 01-.707-.293l-2.414-2.414A1 1 0 006.586 13H4" />
+                  </svg>
+                </div>
+                <p className="text-sm font-bold text-gray-900">No products found</p>
+                <p className="text-xs text-gray-400 mt-1">Try adjusting your search query or check the data source</p>
               </div>
-            </div>
-          )}
-
-          {filteredData && filteredData.length === 0 && !loading && (
-            <div
-              className="p-4 rounded-lg"
-              style={{
-                backgroundColor: "#FFFFFF",
-                borderColor: "#E5E7EB",
-                borderWidth: "1px",
-                color: "#4B5563",
-                boxShadow: "0 1px 2px rgba(0,0,0,0.05)",
-                borderRadius: "8px",
-              }}
-            >
-              No products found{searchQuery ? ` matching "${searchQuery}"` : ""}
-              .
-            </div>
-          )}
+            )}
+          </div>
         </div>
       </div>
     </>

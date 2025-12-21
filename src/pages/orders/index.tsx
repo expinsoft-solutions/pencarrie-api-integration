@@ -177,6 +177,9 @@ export const Upload: NextPage = () => {
   const [productFieldMap, setProductFieldMap] = useState<
     Record<ProductFieldKey, string | null>
   >(DEFAULT_PRODUCT_FIELD_MAP);
+  const [supplierFilter, setSupplierFilter] = useState<
+    "both" | "pencarrie" | "ralawise"
+  >("both");
   const fileInputRef = useRef<HTMLInputElement>(null);
   const fetchLockRef = useRef(false);
 
@@ -377,8 +380,23 @@ export const Upload: NextPage = () => {
     if (!csvData) return;
 
     // Use productsWithStock if available, otherwise use csvData
-    const dataToFilter =
-      productsWithStock.length > 0 ? productsWithStock : csvData;
+    let dataToFilter =
+      productsWithStock.length > 0 ? (productsWithStock as Record<string, any>[]) : (csvData as Record<string, any>[]);
+
+    // Filter by supplier if a specific supplier is selected
+    if (supplierFilter !== "both" && skuField) {
+      dataToFilter = dataToFilter.filter((row) => {
+        const sku = String(row[skuField] || "").trim();
+        const isRalawise = sku.startsWith("RAL+");
+        
+        if (supplierFilter === "pencarrie") {
+          return !isRalawise;
+        } else if (supplierFilter === "ralawise") {
+          return isRalawise;
+        }
+        return true;
+      });
+    }
 
     if (!searchQuery.trim()) {
       setFilteredData(dataToFilter as Record<string, string>[]);
@@ -391,7 +409,7 @@ export const Upload: NextPage = () => {
       );
     });
     setFilteredData(filtered as Record<string, string>[]);
-  }, [searchQuery, csvData, productsWithStock]);
+  }, [searchQuery, csvData, productsWithStock, supplierFilter, skuField]);
 
   /**
    * Detect SKU field from column headers
@@ -432,6 +450,7 @@ export const Upload: NextPage = () => {
       // Define independent fetch operations
       const fetchPenCarrie = async () => {
         if (stockData) return;
+        if (supplierFilter === "ralawise") return;
 
         const hasPenCarrieSkus = csvData.some((row) => {
           const s = String(row[skuField] || "").trim();
@@ -473,6 +492,8 @@ export const Upload: NextPage = () => {
 
       const fetchRalawise = async () => {
         if (ralawiseStockData) return;
+        if (supplierFilter === "pencarrie") return;
+
         try {
           const ralSkus = csvData
             .map((row) => row[skuField])
@@ -502,7 +523,7 @@ export const Upload: NextPage = () => {
     };
 
     fetchStock();
-  }, [csvData, skuField, stockData, ralawiseStockData]);
+  }, [csvData, skuField, stockData, ralawiseStockData, supplierFilter]);
 
   /**
    * Fetch product metadata only for SKUs present in the uploaded file
@@ -512,6 +533,11 @@ export const Upload: NextPage = () => {
 
     const fetchProducts = async () => {
       if (!csvData?.length || !skuField || productLookup) {
+        return;
+      }
+
+      if (supplierFilter === "ralawise") {
+        setIsFetchingProducts(false);
         return;
       }
 
@@ -605,7 +631,7 @@ export const Upload: NextPage = () => {
     return () => {
       isCancelled = true;
     };
-  }, [csvData, skuField, productLookup, detectSkuField]);
+  }, [csvData, skuField, productLookup, detectSkuField, supplierFilter]);
 
   useEffect(() => {
     if (!csvData?.length || !skuField) {
@@ -621,7 +647,7 @@ export const Upload: NextPage = () => {
         stockQuantity?: number | null;
         ralawiseStockQuantity?: number | null;
       }
-    > = stockData
+    > = (stockData && (supplierFilter === "both" || supplierFilter === "pencarrie"))
       ? addStockToProducts(csvData, stockData, skuField)
       : csvData.map((row) => ({ ...row }));
 
@@ -680,7 +706,7 @@ export const Upload: NextPage = () => {
           const skuStr = String(skuValue).trim();
           if (skuStr.startsWith("RAL+")) {
             isRalawise = true;
-            if (ralawiseStockData) {
+            if (ralawiseStockData && (supplierFilter === "both" || supplierFilter === "ralawise")) {
               const parts = skuStr.split("+");
               const cleanSku = parts.length > 1 ? parts[1] : skuStr;
               if (ralawiseStockData[cleanSku] !== undefined) {
@@ -703,14 +729,16 @@ export const Upload: NextPage = () => {
               }
             }
           } else {
-            if (typeof existingQuantity === "number") {
-              displayStock = existingQuantity;
-            } else if (
-              existingQuantity !== undefined &&
-              existingQuantity !== null &&
-              !Number.isNaN(Number(existingQuantity))
-            ) {
-              displayStock = Number(existingQuantity);
+            if (supplierFilter === "both" || supplierFilter === "pencarrie") {
+              if (typeof existingQuantity === "number") {
+                displayStock = existingQuantity;
+              } else if (
+                existingQuantity !== undefined &&
+                existingQuantity !== null &&
+                !Number.isNaN(Number(existingQuantity))
+              ) {
+                displayStock = Number(existingQuantity);
+              }
             }
           }
         }
@@ -731,6 +759,7 @@ export const Upload: NextPage = () => {
     ralawiseStockData,
     productLookup,
     productFieldMap,
+    supplierFilter,
   ]);
 
   /**
@@ -741,13 +770,6 @@ export const Upload: NextPage = () => {
       return;
     }
 
-    const needsProductColumns = Boolean(productLookup || ralawiseStockData);
-    const hasAnyStockData = Boolean(stockData || ralawiseStockData);
-
-    if (!needsProductColumns && !hasAnyStockData) {
-      return;
-    }
-
     const frontImageHeader = PRODUCT_FIELD_CONFIG.frontImage.header;
 
     setTableHeaders((current) => {
@@ -755,55 +777,40 @@ export const Upload: NextPage = () => {
         return current;
       }
 
-      let updated = false;
-      let nextHeaders = [...current];
-      const seenHeaders = new Set(nextHeaders);
-
-      if (needsProductColumns && !seenHeaders.has(frontImageHeader)) {
-        nextHeaders = [frontImageHeader, ...nextHeaders];
-        seenHeaders.add(frontImageHeader);
-        updated = true;
-      }
-
-      const columnsToInsert: string[] = [];
+      // 1. Identify all available columns
+      const availableHeaders = new Set(current);
+      
+      // Ensure specific enriched headers exist if needed
+      const needsProductColumns = Boolean(productLookup || ralawiseStockData);
+      const hasAnyStockData = Boolean(stockData || ralawiseStockData);
 
       if (needsProductColumns) {
-        PRODUCT_COLUMN_HEADERS.forEach((header) => {
-          if (header === frontImageHeader) {
-            return;
-          }
-          if (!seenHeaders.has(header)) {
-            columnsToInsert.push(header);
-            seenHeaders.add(header);
-          }
-        });
+        PRODUCT_COLUMN_HEADERS.forEach(h => availableHeaders.add(h));
       }
-
-      // Insert product columns near SKU
-      if (columnsToInsert.length > 0) {
-        const skuIndex = nextHeaders.indexOf(skuField);
-        if (skuIndex !== -1) {
-          nextHeaders.splice(skuIndex + 1, 0, ...columnsToInsert);
-          updated = true;
-        } else {
-          // Fallback if SKU not found (rare)
-          nextHeaders.push(...columnsToInsert);
-          updated = true;
-        }
-      }
-
-      // Always force Stock to be the very last column
       if (hasAnyStockData) {
-        // Remove existing Stock if present (to re-add at end)
-        const stockIndex = nextHeaders.indexOf("Stock");
-        if (stockIndex !== -1) {
-          nextHeaders.splice(stockIndex, 1);
-        }
-        nextHeaders.push("Stock");
-        updated = true;
+        availableHeaders.add("Stock");
       }
 
-      return updated ? nextHeaders : current;
+      // 2. Define the exact start order
+      const startOrder = [
+        frontImageHeader,
+        skuField,
+        "Stock"
+      ].filter((h): h is string => h !== null && availableHeaders.has(h));
+
+      // 3. Collect the rest of the columns
+      const seen = new Set(startOrder);
+      const rest = Array.from(availableHeaders).filter(h => !seen.has(h));
+
+      // 4. Combine
+      const nextHeaders = [...startOrder, ...rest];
+
+      // Check if order actually changed to avoid infinite loops
+      const isDifferent = 
+        nextHeaders.length !== current.length || 
+        nextHeaders.some((h, i) => h !== current[i]);
+
+      return isDifferent ? nextHeaders : current;
     });
   }, [tableHeaders, skuField, productLookup, stockData, ralawiseStockData]);
 
@@ -850,7 +857,7 @@ export const Upload: NextPage = () => {
   };
 
   /**
-   * Stock quantity cell component
+   * Stock quantity cell component with minimalist indicators
    */
   const StockQuantityCell = ({
     quantity,
@@ -858,16 +865,36 @@ export const Upload: NextPage = () => {
     quantity: number | null | undefined;
   }) => {
     const isValidQuantity = quantity != null && typeof quantity === "number";
+    
+    // Minimalist color mapping for status dots
+    let dotColor = "bg-gray-300";
+    let statusText = "N/A";
+
+    if (isValidQuantity) {
+      if (quantity === 0) {
+        dotColor = "bg-rose-500";
+        statusText = "Out of Stock";
+      } else if (quantity < 10) {
+        dotColor = "bg-orange-400";
+        statusText = "Low Stock";
+      } else if (quantity < 50) {
+        dotColor = "bg-amber-400";
+        statusText = "Limited";
+      } else {
+        dotColor = "bg-emerald-500";
+        statusText = "In Stock";
+      }
+    }
 
     return (
-      <p
-        className="text-xs font-medium"
-        style={{
-          color: "#000000",
-        }}
-      >
-        {isValidQuantity ? quantity.toLocaleString() : "N/A"}
-      </p>
+      <div className="flex items-center gap-3">
+        <div className={`w-1.5 h-1.5 rounded-full shrink-0 ${isValidQuantity ? dotColor : 'bg-gray-300 shadow-sm animate-pulse'}`}></div>
+        <div className="flex flex-col">
+          <p className={`text-xs font-bold tracking-tight ${isValidQuantity ? 'text-gray-900' : 'text-gray-400'}`}>
+            {isValidQuantity ? quantity.toLocaleString() : "—"}
+          </p>
+        </div>
+      </div>
     );
   };
 
@@ -941,6 +968,46 @@ export const Upload: NextPage = () => {
   // Dynamic title based on uploaded file
   const pageTitle = uploadedFile ? `${uploadedFile.name} - Orders` : "Orders";
 
+
+  /**
+   * Modern Supplier Chip component
+   */
+  const SupplierChip = ({ 
+    id, 
+    label, 
+    active, 
+    onClick,
+    icon
+  }: { 
+    id: string; 
+    label: string; 
+    active: boolean; 
+    onClick: () => void;
+    icon: React.ReactNode;
+  }) => (
+    <button
+      onClick={onClick}
+      className={`flex items-center gap-2 px-4 py-2 rounded-full text-sm font-medium transition-all duration-300 border ${
+        active 
+          ? 'bg-indigo-50 border-indigo-600 text-indigo-700 shadow-sm' 
+          : 'bg-white border-gray-200 text-gray-600 hover:border-gray-300 hover:bg-gray-50'
+      }`}
+      style={{
+        boxShadow: active ? '0 2px 4px rgba(79, 70, 229, 0.1)' : 'none',
+      }}
+    >
+      <span className={`w-5 h-5 flex items-center justify-center rounded-full ${active ? 'bg-indigo-600 text-white' : 'bg-gray-100 text-gray-500'}`}>
+        {icon}
+      </span>
+      {label}
+      {active && (
+        <svg className="w-4 h-4 ml-1" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M5 13l4 4L19 7" />
+        </svg>
+      )}
+    </button>
+  );
+
   return (
     <>
       <Head>
@@ -948,68 +1015,80 @@ export const Upload: NextPage = () => {
       </Head>
       <LoadingBar
         loading={isUploading || isFetchingStock || isFetchingProducts}
+        color="#5B4DFF"
       />
-      <div
-        className="h-[calc(100vh-64px)] flex flex-col overflow-hidden"
-        style={{ backgroundColor: "#FFFFFF" }}
-      >
-        <div className="w-full px-4 md:px-6 lg:px-8 pt-4 pb-2 flex-shrink-0">
-          <div className="w-full flex justify-between items-center pl-3">
-            <div>
-              <h3
-                className="text-xl font-medium"
-                style={{ color: "#000000", fontSize: "20px" }}
-              >
-                Upload File
-              </h3>
-              <p
-                className="text-xs uppercase tracking-wide"
-                style={{
-                  color: "#4B5563",
-                  fontSize: "12px",
-                  letterSpacing: "0.05em",
-                }}
-              >
-                Upload and process CSV/XLSX files
-              </p>
+      <div className="h-[calc(100vh-64px)] flex flex-col overflow-hidden bg-indigo-50/10">
+        <div className="w-full px-4 md:px-6 lg:px-8 py-4 flex-shrink-0 border-b border-indigo-100/50 bg-white/80 backdrop-blur-xl shadow-[0_1px_3px_rgba(79,70,229,0.02)] relative">
+          <div className="absolute inset-0 bg-indigo-50/5 pointer-events-none"></div>
+          <div className="max-w-9xl mx-auto flex flex-col md:flex-row md:items-center justify-between gap-4 relative z-10">
+            <div className="flex items-center gap-6">
+              <div className="flex items-center gap-3">
+                <div className="w-1 h-5 bg-gradient-to-b from-violet-600 to-indigo-600 rounded-full shadow-[0_0_12px_rgba(124,58,237,0.4)]"></div>
+                <h3 className="text-xl font-black tracking-tight text-gray-900">
+                  Orders
+                </h3>
+                {(isFetchingStock || isFetchingProducts) && (
+                  <div className="flex items-center ml-2">
+                    <div className="w-4 h-4 border-2 border-indigo-600/30 border-t-indigo-600 rounded-full animate-spin"></div>
+                  </div>
+                )}
+              </div>
+            </div>
+            
+            <div className="flex items-center gap-3">
+              <span className="text-[10px] uppercase font-black tracking-widest text-gray-400">
+                Supplier
+              </span>
+              <div className="flex flex-wrap items-center gap-2 bg-white/50 p-1.5 rounded-2xl border border-gray-100 shadow-sm">
+                <SupplierChip 
+                  id="both" 
+                  label="All Suppliers" 
+                  active={supplierFilter === "both"}
+                  onClick={() => setSupplierFilter("both")}
+                  icon={<span className="text-[10px] font-bold">A</span>}
+                />
+                <SupplierChip 
+                  id="pencarrie" 
+                  label="Pencarrie" 
+                  active={supplierFilter === "pencarrie"}
+                  onClick={() => setSupplierFilter("pencarrie")}
+                  icon={<span className="text-[10px] font-bold">P</span>}
+                />
+                <SupplierChip 
+                  id="ralawise" 
+                  label="Ralawise" 
+                  active={supplierFilter === "ralawise"}
+                  onClick={() => setSupplierFilter("ralawise")}
+                  icon={<span className="text-[10px] font-bold">R</span>}
+                />
+              </div>
             </div>
           </div>
         </div>
 
-        <div className="flex-1 min-h-0 px-4 md:px-6 lg:px-8 pb-4 overflow-auto">
-          <div
-            className={`max-w-90xl mx-auto ${
-              !csvData ? "h-full flex items-center" : ""
-            }`}
-          >
-            {!uploadedFile && (
+        {!csvData && (
+          <div className="flex-1 min-h-0 w-full overflow-hidden flex flex-col items-center justify-center bg-gray-50/20">
+            <div className="max-w-4xl w-full px-6 py-12 flex flex-col items-center">
+              {/* Select File Area */}
+
               <div
                 onDragEnter={handleDragEnter}
                 onDragOver={handleDragOver}
                 onDragLeave={handleDragLeave}
                 onDrop={handleDrop}
                 onClick={handleClick}
-                className="relative cursor-pointer transition-all duration-200 w-full"
-                style={{
-                  borderWidth: "2px",
-                  borderStyle: "dashed",
-                  borderColor: isDragging ? "#7C3AED" : "#E5E7EB",
-                  backgroundColor: isDragging
-                    ? "rgba(124, 58, 237, 0.05)"
-                    : "#FFFFFF",
-                  borderRadius: "12px",
-                  padding: "100px 48px",
-                  textAlign: "center",
-                  minHeight: "700px",
-                  display: "flex",
-                  flexDirection: "column",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  boxShadow: isDragging
-                    ? "0 4px 6px rgba(124, 58, 237, 0.1)"
-                    : "0 1px 2px rgba(0,0,0,0.05)",
-                }}
+                className={`w-full transition-all duration-500 cursor-pointer relative group rounded-[3rem] border-2 border-dashed flex flex-col items-center justify-center overflow-hidden min-h-[550px] ${
+                  isDragging
+                    ? "border-indigo-500 bg-indigo-50/50 scale-[0.98] shadow-2xl shadow-indigo-200/50"
+                    : "border-gray-200 bg-white shadow-[0_20px_50px_rgba(79,70,229,0.05)] hover:border-indigo-300 hover:shadow-[0_20px_50px_rgba(79,70,229,0.1)]"
+                }`}
               >
+                {/* Glassmorphism Background Elements */}
+                <div className="absolute top-0 left-0 w-full h-full overflow-hidden pointer-events-none">
+                  <div className="absolute top-[-10%] right-[-5%] w-64 h-64 bg-indigo-50 rounded-full blur-[80px] opacity-60"></div>
+                  <div className="absolute bottom-[-10%] left-[-5%] w-64 h-64 bg-purple-50 rounded-full blur-[80px] opacity-60"></div>
+                </div>
+
                 <input
                   ref={fileInputRef}
                   type="file"
@@ -1019,327 +1098,201 @@ export const Upload: NextPage = () => {
                   className="hidden"
                 />
 
-                <div className="flex flex-col items-center">
-                  <svg
-                    className="w-16 h-16 mb-4"
-                    style={{ color: isDragging ? "#7C3AED" : "#9CA3AF" }}
-                    fill="none"
-                    stroke="currentColor"
-                    viewBox="0 0 24 24"
-                  >
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      strokeWidth={2}
-                      d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"
-                    />
-                  </svg>
+                <div className="flex flex-col items-center relative z-10">
+                  {isUploading ? (
+                    <div className="flex flex-col items-center">
+                      <div className="w-16 h-16 border-4 border-indigo-600/20 border-t-indigo-600 rounded-full animate-spin mb-4"></div>
+                      <p className="text-lg font-bold text-gray-900">Processing File...</p>
+                    </div>
+                  ) : (
+                    <>
+                      <div className={`w-24 h-24 mb-8 rounded-3xl flex items-center justify-center transition-all duration-500 shadow-xl ${isDragging ? 'bg-indigo-600 scale-110 rotate-12' : 'bg-white border border-gray-50 group-hover:scale-110 group-hover:-translate-y-2'}`}>
+                        <svg
+                          className={`w-10 h-10 transition-all duration-500 ${isDragging ? 'text-white' : 'text-indigo-600 group-hover:rotate-12'}`}
+                          fill="none"
+                          stroke="currentColor"
+                          viewBox="0 0 24 24"
+                        >
+                          <path
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            strokeWidth={1.5}
+                            d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"
+                          />
+                        </svg>
+                      </div>
 
-                  <p
-                    className="text-lg font-medium mb-2"
-                    style={{ color: "#000000" }}
-                  >
-                    {isDragging
-                      ? "Drop your file here"
-                      : "Drag and drop your CSV/XLSX file here"}
-                  </p>
-                  <p className="text-sm mb-4" style={{ color: "#6B7280" }}>
-                    or click to browse
-                  </p>
+                      <h4 className="text-3xl font-black text-gray-900 mb-3 tracking-tight">
+                        {isDragging ? "Drop to process" : "Import Orders"}
+                      </h4>
+                      <p className="text-gray-500 font-medium mb-10 max-w-sm text-center leading-relaxed">
+                        Drag and drop your spreadsheet or <span className="text-indigo-600 font-bold underline decoration-2 underline-offset-4 cursor-pointer">browse your files</span>
+                      </p>
 
-                  <button
-                    type="button"
-                    className="px-6 py-2 rounded-lg font-medium transition-all duration-200"
-                    style={{
-                      backgroundColor: "#7C3AED",
-                      color: "#FFFFFF",
-                      border: "none",
-                      cursor: "pointer",
-                    }}
-                    onMouseEnter={(e) => {
-                      e.currentTarget.style.backgroundColor = "#6D28D9";
-                    }}
-                    onMouseLeave={(e) => {
-                      e.currentTarget.style.backgroundColor = "#7C3AED";
-                    }}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      if (fileInputRef.current) {
-                        fileInputRef.current.click();
-                      }
-                    }}
-                  >
-                    Select File
-                  </button>
-
-                  <p className="text-xs mt-4" style={{ color: "#9CA3AF" }}>
-                    CSV and XLSX files are supported
-                  </p>
+                      <div className="flex gap-4">
+                        <div className="flex items-center gap-2 px-4 py-2 bg-gray-50/80 backdrop-blur-sm rounded-full border border-gray-100 text-[10px] font-bold text-gray-500 uppercase tracking-widest shadow-sm">
+                          <div className="w-1.5 h-1.5 rounded-full bg-green-500"></div>
+                          CSV Support
+                        </div>
+                        <div className="flex items-center gap-2 px-4 py-2 bg-gray-50/80 backdrop-blur-sm rounded-full border border-gray-100 text-[10px] font-bold text-gray-500 uppercase tracking-widest shadow-sm">
+                          <div className="w-1.5 h-1.5 rounded-full bg-green-500"></div>
+                          XLSX Support
+                        </div>
+                      </div>
+                    </>
+                  )}
                 </div>
               </div>
-            )}
+            </div>
           </div>
+        )}
 
           {/* CSV Data Table */}
           {csvData && csvData.length > 0 && (
-            <div className="mt-4 w-full">
-              <div className="mb-4 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-                {uploadedFile && (
-                  <div
-                    className="flex items-center gap-3 p-3 rounded-lg"
-                    style={{
-                      backgroundColor: "#FFFFFF",
-                      borderColor: "#E5E7EB",
-                      borderWidth: "1px",
-                      boxShadow: "0 1px 2px rgba(0,0,0,0.05)",
-                      borderRadius: "8px",
-                    }}
-                  >
-                    <svg
-                      className="w-6 h-6 flex-shrink-0"
-                      style={{ color: "#7C3AED" }}
-                      fill="none"
-                      stroke="currentColor"
-                      viewBox="0 0 24 24"
-                    >
-                      <path
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        strokeWidth={2}
-                        d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"
-                      />
-                    </svg>
-                    <div className="flex-1 min-w-0">
-                      <p
-                        className="text-sm font-medium truncate"
-                        style={{ color: "#000000" }}
+            <div className="flex-1 min-h-0 w-full overflow-hidden flex flex-col items-center bg-gray-50/10">
+              <div className="w-full max-w-[98%] mx-auto px-4 sm:px-6 lg:px-8 mt-6 mb-6 flex flex-col flex-1 overflow-hidden bg-white rounded-3xl border border-gray-100 shadow-[0_8px_30px_rgb(0,0,0,0.04)]">
+                <div className="py-6 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 border-b border-gray-50">
+                  {uploadedFile && (
+                    <div className="flex items-center gap-3">
+                      <div className="w-10 h-10 rounded-xl bg-indigo-50 flex items-center justify-center text-indigo-600">
+                        <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                        </svg>
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <p className="text-sm font-bold text-gray-900 truncate">{uploadedFile.name}</p>
+                        <p className="text-[10px] uppercase font-black tracking-widest text-gray-400">{formatFileSize(uploadedFile.size)}</p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setUploadedFile(null);
+                          setCsvData(null);
+                          setTableHeaders([]);
+                          setFilteredData(null);
+                          setSearchQuery("");
+                          setStockData(null);
+                          setProductsWithStock([]);
+                          setSkuField(null);
+                          setProductLookup(null);
+                          setProductFieldMap(DEFAULT_PRODUCT_FIELD_MAP);
+                          if (fileInputRef.current) {
+                            fileInputRef.current.value = "";
+                          }
+                        }}
+                        className="p-2 rounded-lg text-gray-400 hover:text-red-600 hover:bg-red-50 transition-all duration-200"
                       >
-                        {uploadedFile.name}
-                      </p>
-                      <p className="text-xs" style={{ color: "#6B7280" }}>
-                        {formatFileSize(uploadedFile.size)}
-                      </p>
+                        <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                        </svg>
+                      </button>
+                    </div>
+                  )}
+                  <div className="w-full sm:w-auto flex flex-col sm:flex-row gap-3 sm:items-center">
+                    <div className="relative group">
+                      <input
+                        className="w-full sm:min-w-[300px] pr-12 h-11 pl-4 text-sm rounded-xl border border-gray-200 bg-gray-50/50 transition-all duration-300 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 group-hover:bg-white"
+                        placeholder="Search records..."
+                        value={searchQuery}
+                        onChange={(e) => setSearchQuery(e.target.value)}
+                      />
+                      <div className="absolute right-4 top-1/2 -translate-y-1/2 text-gray-400">
+                        <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+                        </svg>
+                      </div>
                     </div>
                     <button
                       type="button"
-                      onClick={() => {
-                        setUploadedFile(null);
-                        setCsvData(null);
-                        setTableHeaders([]);
-                        setFilteredData(null);
-                        setSearchQuery("");
-                        setStockData(null);
-                        setProductsWithStock([]);
-                        setSkuField(null);
-                        setProductLookup(null);
-                        setProductFieldMap(DEFAULT_PRODUCT_FIELD_MAP);
-                        if (fileInputRef.current) {
-                          fileInputRef.current.value = "";
-                        }
-                      }}
-                      className="ml-2 p-1.5 rounded transition-colors"
-                      style={{ color: "#6B7280" }}
-                      onMouseEnter={(e) => {
-                        e.currentTarget.style.color = "#DC2626";
-                        e.currentTarget.style.backgroundColor =
-                          "rgba(220, 38, 38, 0.1)";
-                      }}
-                      onMouseLeave={(e) => {
-                        e.currentTarget.style.color = "#6B7280";
-                        e.currentTarget.style.backgroundColor = "transparent";
-                      }}
+                      onClick={handleExport}
+                      disabled={!canExport}
+                      className={`h-11 px-6 rounded-xl text-sm font-bold transition-all duration-300 flex items-center gap-2 shadow-lg hover:shadow-indigo-200/50 ${
+                        canExport 
+                          ? "bg-indigo-600 text-white hover:bg-indigo-700 hover:-translate-y-0.5" 
+                          : "bg-gray-100 text-gray-400 cursor-not-allowed shadow-none"
+                      }`}
                     >
-                      <svg
-                        className="w-4 h-4"
-                        fill="none"
-                        stroke="currentColor"
-                        viewBox="0 0 24 24"
-                      >
-                        <path
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                          strokeWidth={2}
-                          d="M6 18L18 6M6 6l12 12"
-                        />
+                      <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a2 2 0 002 2h12a2 2 0 002-2v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
                       </svg>
+                      Export
                     </button>
                   </div>
-                )}
-                <div className="w-full sm:w-auto flex flex-col sm:flex-row gap-3 sm:items-center">
-                  <div className="relative sm:min-w-[200px] flex-1 sm:flex-none">
-                    <input
-                      className="w-full pr-11 h-10 pl-3 py-2 text-sm rounded transition duration-200 ease focus:outline-none shadow-sm focus:shadow-md"
-                      style={{
-                        backgroundColor: "#FFFFFF",
-                        color: "#000000",
-                        borderColor: "#E5E7EB",
-                        borderWidth: "1px",
-                      }}
-                      placeholder="Search data..."
-                      value={searchQuery}
-                      onChange={(e) => setSearchQuery(e.target.value)}
-                      onFocus={(e) => (e.target.style.borderColor = "#7C3AED")}
-                      onBlur={(e) => (e.target.style.borderColor = "#E5E7EB")}
-                    />
-                    <button
-                      className="absolute h-8 w-8 right-1 top-1 my-auto px-2 flex items-center rounded"
-                      style={{ backgroundColor: "#FFFFFF" }}
-                      type="button"
-                    >
-                      <svg
-                        xmlns="http://www.w3.org/2000/svg"
-                        fill="none"
-                        viewBox="0 0 24 24"
-                        strokeWidth={3}
-                        stroke="currentColor"
-                        className="w-8 h-8"
-                        style={{ color: "#4B5563" }}
-                      >
-                        <path
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                          d="m21 21-5.197-5.197m0 0A7.5 7.5 0 1 0 5.196 5.196a7.5 7.5 0 0 0 10.607 10.607Z"
-                        />
-                      </svg>
-                    </button>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={handleExport}
-                    disabled={!canExport}
-                    className="px-4 py-2 rounded-lg text-sm font-medium transition-colors flex items-center justify-center"
-                    style={{
-                      backgroundColor: canExport ? "#7C3AED" : "#E5E7EB",
-                      color: canExport ? "#FFFFFF" : "#9CA3AF",
-                      cursor: canExport ? "pointer" : "not-allowed",
-                      border: "none",
-                      minWidth: "140px",
-                    }}
-                  >
-                    Export
-                  </button>
                 </div>
-              </div>
 
-              <div
-                className="relative flex flex-col w-full rounded-lg bg-clip-border overflow-hidden"
-                style={{
-                  backgroundColor: "#FFFFFF",
-                  boxShadow: "0 1px 2px rgba(0,0,0,0.05)",
-                  borderRadius: "8px",
-                  maxHeight: "calc(100vh - 260px)",
-                  overflow: "auto",
-                }}
-              >
-                <div className="overflow-x-auto">
-                  <table className="text-left w-full table-auto">
-                    <thead className="sticky top-0 z-10">
-                      <tr>
-                        {tableHeaders.map((header) => (
-                          <th
-                            key={header}
-                            className="px-2 sm:px-3 py-2 border-b whitespace-nowrap"
-                            style={{
-                              borderColor: "#E5E7EB",
-                              backgroundColor: "#FFFFFF",
-                              width: "auto",
-                            }}
-                          >
-                            <p
-                              className="text-xs sm:text-sm leading-none"
-                              style={{ color: "#7C3AED", fontWeight: 600 }}
+                  <div className="flex-1 overflow-auto hide-scrollbar">
+                    <table className="text-left w-full table-auto border-separate border-spacing-0">
+                      <thead className="sticky top-0 z-10 bg-white/80 backdrop-blur-md">
+                        <tr>
+                          {tableHeaders.map((header) => (
+                            <th
+                              key={header}
+                              className="px-6 py-2.5 border-b border-gray-100 text-[10px] font-black uppercase tracking-[0.2em] text-gray-400 first:pl-8 last:pr-8"
                             >
                               {formatHeaderName(header)}
-                            </p>
-                          </th>
-                        ))}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {filteredData && filteredData.length > 0 ? (
-                        filteredData.map((row, index) => (
-                          <tr
-                            key={index}
-                            className="border-b"
-                            style={{
-                              borderColor: "#E5E7EB",
-                              backgroundColor:
-                                index % 2 === 1
-                                  ? "rgba(124, 58, 237, 0.03)"
-                                  : "transparent",
-                            }}
-                            onMouseEnter={(e) =>
-                              (e.currentTarget.style.backgroundColor =
-                                "rgba(124, 58, 237, 0.05)")
-                            }
-                            onMouseLeave={(e) =>
-                              (e.currentTarget.style.backgroundColor =
-                                index % 2 === 1
-                                  ? "rgba(124, 58, 237, 0.03)"
-                                  : "transparent")
-                            }
-                          >
-                            {tableHeaders.map((header) => (
-                              <td
-                                key={header}
-                                className="px-2 sm:px-3 py-2 whitespace-nowrap"
-                                style={{ width: "auto" }}
-                              >
-                                {header === "Stock" ? (
-                                  <StockQuantityCell
-                                    quantity={(row as any).stockQuantity}
-                                  />
-                                ) : isImageField(header) ? (
-                                  row[header] ? (
-                                    <div className="flex items-center">
-                                      <img
-                                        src={row[header]}
-                                        alt="Image"
-                                        className="w-8 h-8 sm:w-12 sm:h-12 object-cover rounded"
-                                        onError={(e) => {
-                                          const target =
-                                            e.target as HTMLImageElement;
-                                          target.style.display = "none";
-                                        }}
-                                      />
+                            </th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-gray-50">
+                        {filteredData && filteredData.length > 0 ? (
+                          filteredData.map((row, index) => (
+                            <tr
+                              key={index}
+                              className={`group transition-all duration-200 hover:bg-violet-100/40 ${
+                                index % 2 === 0 ? "bg-white" : "bg-violet-100/25"
+                              }`}
+                            >
+                              {tableHeaders.map((header) => (
+                                <td key={header} className="px-6 py-2.5 first:pl-8 last:pr-8">
+                                  {header === "Stock" ? (
+                                    <StockQuantityCell quantity={(row as any).stockQuantity} />
+                                  ) : isImageField(header) ? (
+                                    <div className="w-12 h-12 rounded-xl border border-gray-100 overflow-hidden bg-gray-50">
+                                      {row[header] ? (
+                                        <img
+                                          src={row[header]}
+                                          alt="Product"
+                                          className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-110"
+                                          onError={(e) => { (e.target as HTMLImageElement).style.display = "none"; }}
+                                        />
+                                      ) : (
+                                        <div className="w-full h-full flex items-center justify-center text-gray-300">
+                                          <NoImageIcon />
+                                        </div>
+                                      )}
                                     </div>
                                   ) : (
-                                    <div className="flex items-center justify-center w-8 h-8 sm:w-12 sm:h-12 bg-gray-50 rounded border border-gray-200">
-                                      <NoImageIcon />
-                                    </div>
-                                  )
-                                ) : (
-                                  <p
-                                    className="text-xs"
-                                    style={{ color: "#000000" }}
-                                  >
-                                    {row[header] || "-"}
-                                  </p>
-                                )}
-                              </td>
-                            ))}
+                                    <p className="text-xs font-semibold text-gray-900 leading-relaxed">
+                                      {row[header] || "—"}
+                                    </p>
+                                  )}
+                                </td>
+                              ))}
+                            </tr>
+                          ))
+                        ) : (
+                          <tr>
+                            <td colSpan={tableHeaders.length} className="px-6 py-20 text-center">
+                              <div className="flex flex-col items-center">
+                                <div className="w-12 h-12 rounded-full bg-gray-50 flex items-center justify-center text-gray-400 mb-3">
+                                  <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+                                  </svg>
+                                </div>
+                                <p className="text-sm font-bold text-gray-900">No matching records</p>
+                                <p className="text-xs text-gray-400 mt-1">Try adjusting your search criteria</p>
+                              </div>
+                            </td>
                           </tr>
-                        ))
-                      ) : (
-                        <tr>
-                          <td
-                            colSpan={tableHeaders.length}
-                            className="px-3 py-4 text-center"
-                            style={{ color: "#6B7280" }}
-                          >
-                            No data found
-                            {searchQuery ? ` matching "${searchQuery}"` : ""}
-                          </td>
-                        </tr>
-                      )}
-                    </tbody>
-                  </table>
-                </div>
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
               </div>
             </div>
           )}
         </div>
-      </div>
     </>
   );
 };

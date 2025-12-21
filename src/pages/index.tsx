@@ -14,7 +14,7 @@ export const Home: NextPage = () => {
 						Welcome
 					</h1>
 					<p className="text-lg" style={{ color: '#4B5563' }}>
-						Welcome to the Pencarrie API Integration
+						Welcome to the ShopWear Dashboard
 					</p>
 				</div>
 			</div>

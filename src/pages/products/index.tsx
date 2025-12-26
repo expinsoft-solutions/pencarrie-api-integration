@@ -1,6 +1,7 @@
 import type { NextPage } from "next";
 import Head from "next/head";
 import { useEffect, useState } from "react";
+import { Loader } from "../../components/Loader";
 import { LoadingBar } from "../../components/LoadingBar";
 import { showToast } from "../../utils/toast";
 
@@ -192,7 +193,7 @@ export const Products: NextPage = () => {
       <Head>
         <title>Products</title>
       </Head>
-      <LoadingBar loading={loading} />
+      <LoadingBar loading={loading} zIndex={110} />
       <div
         className="h-[calc(100vh-64px)] flex flex-col overflow-hidden"
         style={{ backgroundColor: "#FFFFFF" }}
@@ -262,20 +263,8 @@ export const Products: NextPage = () => {
         </div>
 
         {loading && !currentData && (
-          <div className="px-4 md:px-6 lg:px-8 pb-2 flex-shrink-0">
-            <div
-              className="p-4 rounded-lg"
-              style={{
-                backgroundColor: "#FFFFFF",
-                borderColor: "#E5E7EB",
-                borderWidth: "1px",
-                color: "#7C3AED",
-                boxShadow: "0 1px 2px rgba(0,0,0,0.05)",
-                borderRadius: "8px",
-              }}
-            >
-              Loading products...
-            </div>
+          <div className="flex-1 flex items-center justify-center">
+            <Loader />
           </div>
         )}
 

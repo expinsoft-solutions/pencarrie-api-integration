@@ -4,7 +4,6 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import * as XLSX from "xlsx";
 import { LoadingBar } from "../../components/LoadingBar";
 import { getStockCSV } from "../../services/pencarrie";
-import { getProductsBySkus } from "../../services/products";
 import type { StockCSVData } from "../../types/pencarrie";
 import {
   addStockToProducts,
@@ -428,6 +427,7 @@ export const Upload: NextPage = () => {
   /**
    * Fetch product metadata only for SKUs present in the uploaded file
    */
+  /*
   useEffect(() => {
     let isCancelled = false;
 
@@ -533,6 +533,7 @@ export const Upload: NextPage = () => {
       isCancelled = true;
     };
   }, [csvData, skuField, productLookup, detectSkuField]);
+  */
 
   /**
    * Combine uploaded rows with available stock & product metadata
@@ -829,6 +830,7 @@ export const Upload: NextPage = () => {
       </Head>
       <LoadingBar
         loading={isUploading || isFetchingStock || isFetchingProducts}
+        zIndex={110}
       />
       <div
         className="h-[calc(100vh-64px)] flex flex-col overflow-hidden"

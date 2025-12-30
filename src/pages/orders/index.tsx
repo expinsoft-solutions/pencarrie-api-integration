@@ -6,8 +6,8 @@ import { LoadingBar } from "../../components/LoadingBar";
 import { getStockCSV } from "../../services/pencarrie";
 import type { StockCSVData } from "../../types/pencarrie";
 import {
-  addStockToProducts,
-  normalizeSkuForComparison,
+    addStockToProducts,
+    normalizeSkuForComparison,
 } from "../../utils/stock-matcher";
 import { showToast } from "../../utils/toast";
 
@@ -750,9 +750,7 @@ export const Upload: NextPage = () => {
     );
   };
 
-  const canExport =
-    Boolean(productLookup && stockData) &&
-    Boolean(filteredData && filteredData.length > 0);
+  const canExport = Boolean(filteredData && filteredData.length > 0);
 
   const handleExport = useCallback(() => {
     if (!canExport || !filteredData || filteredData.length === 0) {

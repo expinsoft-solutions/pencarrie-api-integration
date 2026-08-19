@@ -1,34 +1,37 @@
-# Template with Next.js 15 + Typescript + Tailwind 4.0
+# Pencarrie API Integration
 
-## No Extra packages added, super light version!
+Fetches a supplier product feed (CSV), caches it, and serves it as a
+paginated JSON API — the pattern used for pulling a wholesale/distributor
+catalog into a Next.js storefront.
 
-![](./public/cover.jpg)
+## What it does
 
-This is a [Next.js](https://nextjs.org/) and with [Tailwind CSS](https://tailwindcss.com/)
+- Downloads and parses a CSV product feed (`src/pages/api/products.ts`)
+- Caches the parsed feed to avoid re-fetching on every request
+  (`src/utils/cache.ts`)
+- Serves the catalog as paginated JSON (default page size: 5000)
+- Includes a dynamic product page (`src/pages/a/[slug].tsx`)
 
-## Getting Started
+## Tech stack
 
-First, run the development server:
+- **Next.js 15** + **TypeScript**
+- **Tailwind CSS 4**
+- **csv-parse** for feed parsing
+- **adm-zip** for handling zipped feed downloads
+
+## Getting started
 
 ```bash
-pnpm install && pnpm dev
+pnpm install
+pnpm dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open [http://localhost:3000](http://localhost:3000) to view it locally.
 
-You can start editing the page by modifying `src/pages/index.js`. The page auto-updates as you edit the file.
+## Accessibility
 
-## Learn More
+Built with accessibility best practices in mind, targeting WCAG 2.1 AA.
 
-To learn more about Next.js, take a look at the following resources:
+## License
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js/) - your feedback and contributions are welcome!
-
-## TODO
-
-- [] Integrate Next SEO https://github.com/garmeeh/next-seo
-- [] Integrate Next Sitemap https://github.com/iamvishnusankar/next-sitemap
--
+MIT — see [LICENSE](./LICENSE).
